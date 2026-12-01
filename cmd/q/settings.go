@@ -30,6 +30,7 @@ type settings struct {
 	Queue    queueSettings
 	Review   reviewSettings
 	Remote   remoteSettings
+	GitLab   gitlabSettings
 	// Tools maps a tool name ("git", "tmux", "codex", …) to an absolute path,
 	// overriding both PATH lookup and the built-in fallbacks.
 	Tools    map[string]string

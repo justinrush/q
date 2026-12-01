@@ -239,6 +239,40 @@ the worktrees away from under it.
 Set `review` in the [configuration](#configuration) to stop choosing the
 reviewer each time.
 
+### Merge requests
+
+The **MRs** tab (`M`) is a board of the open GitLab merge requests you wrote or
+were asked to review, across every instance in `gitlab.instances`. Press `a` on
+it to add an instance. That writes the config and restarts the daemon.
+
+| lane | what is in it |
+|---|---|
+| `draft` | your MRs that are drafts |
+| `waiting` | your MRs waiting on someone else: a reviewer has not looked yet, review was re-requested, or it is approved and waiting to merge. A card says `no reviewer` when nobody is assigned |
+| `respond` | your MRs where someone else has the last word in an unresolved thread, or a reviewer requested changes |
+| `pqa:waiting` | someone else's MRs you review that need you: not reviewed yet, review re-requested, or the author answered one of your threads |
+| `pqa:done` | MRs you reviewed where the next move is the author's |
+
+Drafts by other people are left off. Lanes use each reviewer's review state
+where GitLab reports it (17.x and later); on older servers they fall back to
+reading the threads. Cards move between lanes and drop off when merged or
+closed on their own, because the daemon polls each instance on its own
+interval, five minutes unless `refresh` says otherwise.
+
+| key | does |
+|---|---|
+| `o` / `enter` | open the MR in the browser |
+| `n` | start a mission on it: pick an operation, and the form opens with the MR's repo added if the operation lacks it and checked out on the MR's own source branch, so pushing updates the MR. q never deletes a branch it checked out this way. MRs from forks branch from the target instead |
+| `c` | close the MR, after asking |
+| `d` | mark it draft, after asking |
+| `r` | refresh now |
+| `i` | refresh stats: last, average, p50, p95, and max duration over the last fifty refreshes, failures, and the last error |
+
+The line above the lanes shows each instance's interval, last refresh time, and
+p95, so you can see whether to tighten or loosen `refresh`. q reads GitLab's
+GraphQL API directly. The token comes from `tokenEnv` when it is set, otherwise
+from glab (`glab auth login --hostname <host>`), so none is stored in q's config.
+
 ## Two machines
 
 q can share its missions between the machine you sit at and one that is always
@@ -522,6 +556,7 @@ settings without writing anything.
   "cost": { "disabled": false, "models": { "gpt-5.6-sol": { "input": 4, "output": 20, "cacheRead": 0.4 } } },
   "tui": { "mouse": true, "lanes": "vertical" },
   "review": { "tool": "codex", "model": "", "effort": "high" },
+  "gitlab": { "instances": [{ "name": "work", "url": "https://gitlab.example.com", "refresh": "5m" }] },
   "tools": { "tmux": "/usr/bin/tmux" },
   "logLevel": "info"
 }
@@ -559,6 +594,7 @@ settings without writing anything.
 | `remote.takeoverAfter` | how long the pair waits for a silent primary before running its missions. Defaults to `5m` |
 | `remote.witness.kubernetes` | keep the pair's claim in a Lease: `namespace` and `lease` (the same on both machines), and this machine's `kubeconfig` and `context`. Set with `q remote witness kubernetes` |
 | `remote.witness.azure` | keep it in a blob instead: `account`, `container`, `blob`, and optionally `endpoint`. Set with `q remote witness azure` |
+| `gitlab.instances` | GitLab servers for the [MRs tab](#merge-requests): `name` (the alias on cards), `url`, `refresh` (defaults to `5m`), and optionally `tokenEnv`, an environment variable holding a token to use instead of glab's |
 | `tui.mouse` | enable mouse support in the TUI (clicking cards, tabs, and scrolling). Defaults to `true` |
 | `tui.lanes` | the board's starting layout: `vertical` (lanes are columns) or `horizontal` (lanes are rows with cards side by side, suited to a narrow window). `v` toggles it while q runs. Defaults to `vertical` |
 | `tools` | absolute paths for `git`, `tmux`, `osascript`, … overriding `PATH` |

@@ -200,6 +200,11 @@ func (p *Provisioner) provisionRepo(
 
 	base := ms.BaseBranch(repo.Name, defaultBranch)
 
+	checkout := ms.CheckoutBranch(repo.Name)
+	if checkout != "" {
+		base = checkout
+	}
+
 	err = p.git.FetchBranch(ctx, commonDir, base)
 	if err != nil {
 		// A mission may name any branch as its base, so a typo or a branch that
@@ -231,7 +236,7 @@ func (p *Provisioner) provisionRepo(
 	}
 
 	if found {
-		resumed, err := p.resumeWorktree(ms, result, saved, existing)
+		resumed, err := p.resumeWorktree(ms, result, saved, existing, checkout)
 		if err != nil {
 			result.Error = err.Error()
 
@@ -256,6 +261,21 @@ func (p *Provisioner) provisionRepo(
 		return result, false, err
 	}
 
+	if checkout != "" {
+		result.Branch = checkout
+		result.Adopted = true
+
+		if err := p.checkoutExisting(ctx, commonDir, result.WorktreePath, checkout, baseSHA); err != nil {
+			result.Error = err.Error()
+
+			return result, false, err
+		}
+
+		result.Created = true
+
+		return result, false, nil
+	}
+
 	branch, err := p.pickBranch(ctx, commonDir, ms.Slug)
 	if err != nil {
 		result.Error = err.Error()
@@ -275,6 +295,37 @@ func (p *Provisioner) provisionRepo(
 	result.Created = true
 
 	return result, false, nil
+}
+
+// checkoutExisting adds a worktree on a branch that already exists, locally or
+// only on the remote.
+//
+// A local branch that is merely behind the remote is fast-forwarded first, so
+// the agent does not start from a stale copy of someone's merge request. One
+// that has diverged is left alone: those commits are the user's.
+func (p *Provisioner) checkoutExisting(ctx context.Context, commonDir, path, branch, remoteSHA string) error {
+	if !p.git.BranchExists(ctx, commonDir, branch) {
+		return p.git.WorktreeAddTracking(ctx, commonDir, path, branch)
+	}
+
+	if local, err := p.git.RevParse(ctx, commonDir, "refs/heads/"+branch); err == nil && local != remoteSHA &&
+		p.git.IsAncestor(ctx, commonDir, local, remoteSHA) {
+		// This fails when the branch is checked out elsewhere, which the add
+		// below reports more clearly, so its error is only logged.
+		if err := p.git.FastForwardBranch(ctx, commonDir, branch, remoteSHA); err != nil {
+			p.logger.Info("leaving branch where it is", "branch", branch, "error", err)
+		}
+	}
+
+	if err := p.git.WorktreeAddExisting(ctx, commonDir, path, branch); err != nil {
+		if strings.Contains(err.Error(), "already") {
+			return fmt.Errorf("%s is already checked out in another worktree; switch that checkout to another branch first: %w", branch, err)
+		}
+
+		return err
+	}
+
+	return nil
 }
 
 func (p *Provisioner) worktreeAt(ctx context.Context, commonDir, path string) (Worktree, bool, error) {
@@ -298,8 +349,10 @@ func (p *Provisioner) resumeWorktree(
 	current mission.RepoWork,
 	saved mission.RepoWork,
 	existing Worktree,
+	checkout string,
 ) (mission.RepoWork, error) {
-	if !missionBranch(existing.Branch, p.branchPrefix, ms.Slug) {
+	adopted := checkout != "" && existing.Branch == checkout
+	if !adopted && !missionBranch(existing.Branch, p.branchPrefix, ms.Slug) {
 		return current, fmt.Errorf("worktree %s is on unexpected branch %s", existing.Path, existing.Branch)
 	}
 
@@ -320,6 +373,7 @@ func (p *Provisioner) resumeWorktree(
 	current.BaseSHA = existing.Head
 	current.Branch = existing.Branch
 	current.Created = true
+	current.Adopted = adopted
 
 	return current, nil
 }
@@ -412,7 +466,7 @@ func (p *Provisioner) rollback(ctx context.Context, operation mission.Operation,
 			p.logger.Warn("rolling back a worktree", "worktree", created.WorktreePath, "error", err)
 		}
 
-		if created.Branch != "" {
+		if created.Branch != "" && !created.Adopted {
 			if err := p.git.DeleteBranch(ctx, commonDir, created.Branch, true); err != nil {
 				p.logger.Warn("rolling back a branch", "branch", created.Branch, "error", err)
 			}

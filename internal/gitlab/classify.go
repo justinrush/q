@@ -1,0 +1,104 @@
+package gitlab
+
+// Classify places an open MR in a lane from the point of view of user me. The
+// second result is false when the MR does not belong on the board at all: a
+// draft someone else is still writing, or one me neither wrote nor reviews.
+//
+// Authored MRs:
+//   - draft: the MR is a draft.
+//   - respond: someone else has the last word in an unresolved thread, or a
+//     reviewer requested changes and review has not been re-requested.
+//   - waiting: anything else, which covers a pending reviewer, an approved MR
+//     waiting on merge, and an MR with no reviewer yet.
+//
+// MRs me reviews:
+//   - pqa:waiting: me has not reviewed (or review was re-requested, which
+//     GitLab reports as unreviewed again), or the author answered last in an
+//     unresolved thread me took part in.
+//   - pqa:done: me has reviewed and the ball is with the author.
+//
+// On a GitLab too old to report review states, pqa:done falls back to "me
+// approved, or me commented and has the last word in every open thread me is in".
+func Classify(me string, mr MR) (Lane, bool) {
+	if me == "" {
+		return "", false
+	}
+
+	if mr.Author == me {
+		return classifyAuthored(me, mr), true
+	}
+
+	if _, ok := mr.Reviewer(me); !ok || mr.Draft {
+		return "", false
+	}
+
+	return classifyReview(me, mr), true
+}
+
+func classifyAuthored(me string, mr MR) Lane {
+	if mr.Draft {
+		return LaneDraft
+	}
+
+	for _, d := range mr.Discussions {
+		if d.Open() {
+			if last := d.LastHuman(); last != "" && last != me {
+				return LaneRespond
+			}
+		}
+	}
+
+	for _, r := range mr.Reviewers {
+		if r.Username != me && r.State == ReviewRequestedChanges {
+			return LaneRespond
+		}
+	}
+
+	return LaneWaiting
+}
+
+func classifyReview(me string, mr MR) Lane {
+	// The author answering one of my threads puts it back on me whatever my
+	// review state says: GitLab does not reset the state for a reply.
+	for _, d := range mr.Discussions {
+		if d.Open() && d.Has(me) && d.LastHuman() == mr.Author {
+			return LanePQAWaiting
+		}
+	}
+
+	if mr.ReviewStateKnown {
+		r, _ := mr.Reviewer(me)
+		switch r.State {
+		case ReviewUnreviewed, ReviewStarted, ReviewUnknown:
+			if mr.ApprovedByUser(me) {
+				return LanePQADone
+			}
+
+			return LanePQAWaiting
+		default:
+			return LanePQADone
+		}
+	}
+
+	if mr.ApprovedByUser(me) {
+		return LanePQADone
+	}
+
+	commented := false
+
+	for _, d := range mr.Discussions {
+		if d.Has(me) {
+			commented = true
+
+			if d.Open() && d.LastHuman() != me {
+				return LanePQAWaiting
+			}
+		}
+	}
+
+	if commented {
+		return LanePQADone
+	}
+
+	return LanePQAWaiting
+}

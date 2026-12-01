@@ -34,6 +34,9 @@ type submitMissionMsg struct {
 	// BaseBranches names the branch each repo's worktree is based on, keyed by
 	// repo name. Repos it does not mention use their own default branch.
 	BaseBranches map[string]string
+	// CheckoutBranches names, per repo, an existing branch to check out rather
+	// than a new mission branch, e.g. a merge request's source branch.
+	CheckoutBranches map[string]string
 	// Launch requests that the mission be started immediately after saving.
 	Launch bool
 	// ReviewOf names the mission to review, for a form opened to request one.
@@ -64,6 +67,9 @@ type missionForm struct {
 	// baseBranches is the branch each repo's worktree is cut from, keyed by repo
 	// name. The branch modal edits this map in place.
 	baseBranches map[string]string
+	// checkoutBranches is carried through from a mission started on a merge
+	// request; the form shows it but does not edit it.
+	checkoutBranches map[string]string
 
 	tool     mission.Tool
 	model    string
@@ -188,24 +194,25 @@ func newMissionForm(
 	now time.Time,
 ) *missionForm {
 	form := &missionForm{
-		id:           ms.ID,
-		operations:   operations,
-		limits:       limits,
-		openedAt:     now,
-		name:         newTextArea(ms.Name, false),
-		prompt:       newTextArea(ms.Prompt, true),
-		repos:        newRepoField(ms.ExtraRepos, opts.Repos),
-		baseBranches: maps.Clone(ms.BaseBranches),
-		tool:         ms.Tool,
-		model:        ms.Model,
-		effort:       ms.Effort,
-		planMode:     ms.PlanMode,
-		planTool:     ms.PlanTool,
-		planModel:    ms.PlanModel,
-		planEffort:   ms.PlanEffort,
-		launched:     ms.Launched(),
-		reposLocked:  ms.Status != "" && ms.Status != mission.StatusBriefing,
-		models:       opts.Models,
+		id:               ms.ID,
+		operations:       operations,
+		limits:           limits,
+		openedAt:         now,
+		name:             newTextArea(ms.Name, false),
+		prompt:           newTextArea(ms.Prompt, true),
+		repos:            newRepoField(ms.ExtraRepos, opts.Repos),
+		baseBranches:     maps.Clone(ms.BaseBranches),
+		checkoutBranches: maps.Clone(ms.CheckoutBranches),
+		tool:             ms.Tool,
+		model:            ms.Model,
+		effort:           ms.Effort,
+		planMode:         ms.PlanMode,
+		planTool:         ms.PlanTool,
+		planModel:        ms.PlanModel,
+		planEffort:       ms.PlanEffort,
+		launched:         ms.Launched(),
+		reposLocked:      ms.Status != "" && ms.Status != mission.StatusBriefing,
+		models:           opts.Models,
 	}
 
 	// The branch modal writes into this map directly, so it must exist even for a
@@ -670,12 +677,17 @@ func (f *missionForm) branchSummaryRow() string {
 		return ""
 	}
 
-	summary := branchSummary(repos, f.baseBranches)
-	if summary == "" {
-		return ""
+	var rows []string
+
+	if summary := branchSummary(repos, f.baseBranches); summary != "" {
+		rows = append(rows, styles.FieldLabel.Render("Base branches")+"  "+summary)
 	}
 
-	return styles.FieldLabel.Render("Base branches") + "  " + summary
+	if summary := branchSummary(repos, f.checkoutBranches); summary != "" {
+		rows = append(rows, styles.FieldLabel.Render("Checkout")+"  "+summary)
+	}
+
+	return strings.Join(rows, "\n")
 }
 
 // submit validates and emits the form.
@@ -735,22 +747,23 @@ func (f *missionForm) submit(launch bool) (modal, tea.Cmd) {
 	}
 
 	return nil, emit(submitMissionMsg{
-		ID:           f.id,
-		Name:         name,
-		Prompt:       f.prompt.Value(),
-		Tool:         f.tool,
-		Model:        f.model,
-		Effort:       f.effort,
-		PlanMode:     f.plans(),
-		PlanTool:     planTool,
-		PlanModel:    planModel,
-		PlanEffort:   planEffort,
-		OperationID:  f.operations[f.operationIdx].ID,
-		ExtraRepos:   parseRepoLines(f.repos.Value()),
-		BaseBranches: f.baseBranches,
-		Launch:       launch,
-		Pin:          f.pin,
-		HasPin:       f.offersHost(),
+		ID:               f.id,
+		Name:             name,
+		Prompt:           f.prompt.Value(),
+		Tool:             f.tool,
+		Model:            f.model,
+		Effort:           f.effort,
+		PlanMode:         f.plans(),
+		PlanTool:         planTool,
+		PlanModel:        planModel,
+		PlanEffort:       planEffort,
+		OperationID:      f.operations[f.operationIdx].ID,
+		ExtraRepos:       parseRepoLines(f.repos.Value()),
+		BaseBranches:     f.baseBranches,
+		CheckoutBranches: f.checkoutBranches,
+		Launch:           launch,
+		Pin:              f.pin,
+		HasPin:           f.offersHost(),
 	})
 }
 

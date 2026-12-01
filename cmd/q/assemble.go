@@ -80,6 +80,10 @@ func assembleService(
 		opts = append(opts, daemon.WithMeter(meter))
 	}
 
+	// The MR board needs no agent tooling, so it is wired before the check that
+	// could cut the rest short.
+	opts = append(opts, daemon.WithGitLab(gitlabSources(s, runner.OS{Logger: logger}, logger)...))
+
 	tools, err := requiredTools(s)
 	if err != nil {
 		logger.Warn("agent tooling is unavailable", "error", err)

@@ -312,6 +312,34 @@ func (g *Client) WorktreeAddExisting(ctx context.Context, dir, path, branch stri
 	return nil
 }
 
+// WorktreeAddTracking creates a worktree at path on a new local branch that
+// tracks origin/<branch>, which is how a branch that exists only on the remote,
+// such as a merge request's source branch, is checked out.
+func (g *Client) WorktreeAddTracking(ctx context.Context, dir, path, branch string) error {
+	if _, err := g.exec(ctx, dir, "worktree", "add", "--track", "-b", branch, path, "origin/"+branch); err != nil {
+		return fmt.Errorf("checking out %s in worktree %s: %w", branch, path, err)
+	}
+
+	return nil
+}
+
+// IsAncestor reports whether ancestor is reachable from descendant.
+func (g *Client) IsAncestor(ctx context.Context, dir, ancestor, descendant string) bool {
+	_, err := g.exec(ctx, dir, "merge-base", "--is-ancestor", ancestor, descendant)
+
+	return err == nil
+}
+
+// FastForwardBranch moves a local branch that is not checked out anywhere to
+// target. Callers check that this loses nothing.
+func (g *Client) FastForwardBranch(ctx context.Context, dir, branch, target string) error {
+	if _, err := g.exec(ctx, dir, "branch", "-f", branch, target); err != nil {
+		return fmt.Errorf("fast-forwarding %s: %w", branch, err)
+	}
+
+	return nil
+}
+
 // WorktreeRemove deletes a worktree.
 //
 // Without force, git refuses when the worktree holds modified or untracked

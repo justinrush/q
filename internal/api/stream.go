@@ -21,6 +21,8 @@ const (
 	EventJob = "job"
 	// EventRemote carries the state of this daemon's pairing with another.
 	EventRemote = "remote"
+	// EventGitLab carries the whole MR board whenever an instance refreshes.
+	EventGitLab = "gitlab"
 	// EventPing is a heartbeat, so a client can notice a socket that has died
 	// without the far end telling it.
 	EventPing = "ping"

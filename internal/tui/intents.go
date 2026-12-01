@@ -17,6 +17,10 @@ import (
 // Views emit intents and this decides what they mean, which keeps every keypress
 // handler short and puts all the confirmation policy in one place.
 func (a *App) handleIntent(msg tea.Msg) tea.Cmd {
+	if cmd, handled := a.handleMRIntent(msg); handled {
+		return cmd
+	}
+
 	if cmd, handled := a.handleMissionIntent(msg); handled {
 		return cmd
 	}

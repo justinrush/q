@@ -57,6 +57,7 @@ func (p *Provisioner) disposeOf(ctx context.Context, repo mission.Repo, work mis
 		Repo:         work.RepoName,
 		WorktreePath: work.WorktreePath,
 		Branch:       work.Branch,
+		Adopted:      work.Adopted,
 	}
 
 	if _, err := os.Stat(work.WorktreePath); err != nil {
@@ -91,6 +92,10 @@ func (p *Provisioner) disposeOf(ctx context.Context, repo mission.Repo, work mis
 		// git refuses to remove a worktree with modified or untracked files, and that
 		// refusal is the last thing standing between a keystroke and lost work.
 		out.Action = mission.ActionNeedsForce
+	case work.Adopted:
+		// The branch was there before the mission, typically a merge request's
+		// source branch, so it is not the mission's to delete.
+		out.Action = mission.ActionKeepBranch
 	case summary.Ahead > 0 && !out.Pushed:
 		// Commits that exist only here are worth keeping even though the worktree is
 		// not; the branch costs nothing to leave behind.
@@ -235,7 +240,7 @@ func (p *Provisioner) disposeBranch(
 
 	// A branch is kept whenever it holds work that is not somewhere else, and when
 	// forcing past a dirty tree, since that is the case most likely to be regretted.
-	if disposition.Action == mission.ActionKeepBranch || (disposition.Dirty && force && disposition.Ahead > 0) {
+	if disposition.Adopted || disposition.Action == mission.ActionKeepBranch || (disposition.Dirty && force && disposition.Ahead > 0) {
 		report.KeptBranches = append(report.KeptBranches, disposition.Branch)
 
 		return
