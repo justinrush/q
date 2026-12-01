@@ -71,7 +71,25 @@ type Client struct {
 	noReviewState bool
 	// pageSize shrinks when the server says a query is too complex or timed out.
 	pageSize int
+
+	// threads is each MR's threads from the last good refresh, keyed by MR.
+	threadsMu sync.Mutex
+	threads   map[string]threadsEntry
+	now       func() time.Time
 }
+
+// threadsEntry is one MR's cached threads and the stamp they were fetched at.
+type threadsEntry struct {
+	stamp       string
+	fetched     time.Time
+	discussions []Discussion
+}
+
+// threadsMaxAge bounds how long cached threads are trusted while the stamp
+// holds still. The stamp misses a reply deleted and another posted inside
+// GitLab's one-minute touch throttle, which leaves the counts and updatedAt
+// as they were; this is the backstop for that.
+const threadsMaxAge = 30 * time.Minute
 
 // NewClient returns a client for inst. A nil httpClient uses a default with a
 // timeout.
@@ -80,7 +98,7 @@ func NewClient(inst Instance, tokens TokenSource, httpClient *http.Client) *Clie
 		httpClient = &http.Client{Timeout: 60 * time.Second}
 	}
 
-	return &Client{inst: inst, http: httpClient, tokens: tokens, pageSize: 50}
+	return &Client{inst: inst, http: httpClient, tokens: tokens, pageSize: 50, now: time.Now}
 }
 
 // Instance returns the instance this client talks to.
@@ -227,6 +245,7 @@ func truncate(s string, n int) string {
 const mrFields = `
 fragment mr on MergeRequest {
   iid title webUrl draft createdAt updatedAt sourceBranch targetBranch
+  userNotesCount resolvableDiscussionsCount resolvedDiscussionsCount
   author { username }
   project { fullPath sshUrlToRepo httpUrlToRepo }
   sourceProject { fullPath }
@@ -274,6 +293,9 @@ type wireMR struct {
 	Draft        bool      `json:"draft"`
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+	UserNotes    int       `json:"userNotesCount"`
+	Resolvable   int       `json:"resolvableDiscussionsCount"`
+	Resolved     int       `json:"resolvedDiscussionsCount"`
 	SourceBranch string    `json:"sourceBranch"`
 	TargetBranch string    `json:"targetBranch"`
 	Author       *wireUser `json:"author"`
@@ -385,12 +407,36 @@ func (c *Client) Fetch(ctx context.Context) (string, []MR, error) {
 	return me, out, nil
 }
 
-// fillDiscussions fetches every MR's threads, a few MRs at a time.
+// fillDiscussions gives every MR its threads, a few MRs at a time, reusing
+// the last fetch's threads for an MR whose stamp has not moved. The cache is
+// replaced only when every MR has its threads, so it holds exactly the MRs of
+// the last good refresh.
 func (c *Client) fillDiscussions(ctx context.Context, mrs []MR) error {
+	c.threadsMu.Lock()
+	prev := c.threads
+	c.threadsMu.Unlock()
+
+	now := c.now()
+	next := make(map[string]threadsEntry, len(mrs))
+
+	var nextMu sync.Mutex
+
 	g, ctx := errgroup.WithContext(ctx)
 	g.SetLimit(discussionWorkers)
 
 	for i := range mrs {
+		key := mrs[i].Key()
+
+		if e, ok := prev[key]; ok && e.stamp == mrs[i].threadsStamp && now.Sub(e.fetched) < threadsMaxAge {
+			mrs[i].Discussions = e.discussions
+
+			nextMu.Lock()
+			next[key] = e
+			nextMu.Unlock()
+
+			continue
+		}
+
 		g.Go(func() error {
 			d, err := c.discussions(ctx, mrs[i].Project, mrs[i].IID)
 			if err != nil {
@@ -399,11 +445,23 @@ func (c *Client) fillDiscussions(ctx context.Context, mrs []MR) error {
 
 			mrs[i].Discussions = d
 
+			nextMu.Lock()
+			next[key] = threadsEntry{stamp: mrs[i].threadsStamp, fetched: now, discussions: d}
+			nextMu.Unlock()
+
 			return nil
 		})
 	}
 
-	return g.Wait()
+	if err := g.Wait(); err != nil {
+		return err
+	}
+
+	c.threadsMu.Lock()
+	c.threads = next
+	c.threadsMu.Unlock()
+
+	return nil
 }
 
 // discussions pages through one MR's threads. A GraphQL timeout is retried
@@ -446,6 +504,16 @@ func (c *Client) discussions(ctx context.Context, project string, iid int) ([]Di
 
 		after = conn.PageInfo.EndCursor
 	}
+}
+
+// threadsStamp is what has to hold still for an MR's cached threads to be
+// reused. updatedAt alone is not enough: GitLab touches an MR at most once a
+// minute for a new note (ThrottledTouch), and resolving or unresolving a
+// thread writes the notes with update_all, which never touches the MR unless
+// it was the last open thread. The counts cover both: a reply moves
+// userNotesCount, a resolve or unresolve moves resolvedDiscussionsCount.
+func threadsStamp(w wireMR) string {
+	return fmt.Sprintf("%s/%d/%d/%d", w.UpdatedAt.UTC().Format(time.RFC3339Nano), w.UserNotes, w.Resolvable, w.Resolved)
 }
 
 func convertDiscussion(d wireDiscussion) Discussion {
@@ -545,6 +613,7 @@ func (c *Client) convert(w wireMR, stateKnown bool) MR {
 		CreatedAt:        w.CreatedAt,
 		UpdatedAt:        w.UpdatedAt,
 		ReviewStateKnown: stateKnown,
+		threadsStamp:     threadsStamp(w),
 	}
 
 	if w.Author != nil {
