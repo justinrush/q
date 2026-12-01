@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/justinrush/q/internal/runner"
 )
 
@@ -67,9 +69,27 @@ type Client struct {
 	// noReviewState is set once the server has rejected reviewState, so later
 	// polls do not pay for the failed attempt again.
 	noReviewState bool
-	// pageSize shrinks when the server says a query is too complex.
+	// pageSize shrinks when the server says a query is too complex or timed out.
 	pageSize int
+
+	// threads is each MR's threads from the last good refresh, keyed by MR.
+	threadsMu sync.Mutex
+	threads   map[string]threadsEntry
+	now       func() time.Time
 }
+
+// threadsEntry is one MR's cached threads and the stamp they were fetched at.
+type threadsEntry struct {
+	stamp       string
+	fetched     time.Time
+	discussions []Discussion
+}
+
+// threadsMaxAge bounds how long cached threads are trusted while the stamp
+// holds still. The stamp misses a reply deleted and another posted inside
+// GitLab's one-minute touch throttle, which leaves the counts and updatedAt
+// as they were; this is the backstop for that.
+const threadsMaxAge = 30 * time.Minute
 
 // NewClient returns a client for inst. A nil httpClient uses a default with a
 // timeout.
@@ -78,7 +98,7 @@ func NewClient(inst Instance, tokens TokenSource, httpClient *http.Client) *Clie
 		httpClient = &http.Client{Timeout: 60 * time.Second}
 	}
 
-	return &Client{inst: inst, http: httpClient, tokens: tokens, pageSize: 20}
+	return &Client{inst: inst, http: httpClient, tokens: tokens, pageSize: 50, now: time.Now}
 }
 
 // Instance returns the instance this client talks to.
@@ -217,18 +237,39 @@ func truncate(s string, n int) string {
 
 // mrFields is the fragment every list query asks for. %s is where the review
 // state goes, left out on servers that do not know it.
+//
+// Discussions are deliberately not here: resolving every note's author across
+// a page of MRs is slow enough on a busy instance (12-17s for 20 MRs on
+// Cloudlab) that some pages overrun GitLab's per-request GraphQL timeout and
+// fail the whole refresh. They are fetched per MR by discussionsQuery instead.
 const mrFields = `
 fragment mr on MergeRequest {
   iid title webUrl draft createdAt updatedAt sourceBranch targetBranch
+  userNotesCount resolvableDiscussionsCount resolvedDiscussionsCount
   author { username }
   project { fullPath sshUrlToRepo httpUrlToRepo }
   sourceProject { fullPath }
   headPipeline { status }
   reviewers { nodes { username mergeRequestInteraction { approved %s } } }
   approvedBy { nodes { username } }
-  discussions(first: 100) { nodes { resolvable resolved
-    notes(first: 50) { nodes { system createdAt author { username } } } } }
 }`
+
+// discussionsQuery pages through one MR's threads.
+const discussionsQuery = `
+query($p: ID!, $i: String!, $after: String) {
+  project(fullPath: $p) {
+    mergeRequest(iid: $i) {
+      discussions(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { resolvable resolved
+          notes(first: 50) { nodes { system createdAt author { username } } } }
+      }
+    }
+  }
+}`
+
+// discussionWorkers bounds how many MRs' threads are fetched at once.
+const discussionWorkers = 4
 
 const listQuery = `
 query($first: Int!, $after: String) {
@@ -252,6 +293,9 @@ type wireMR struct {
 	Draft        bool      `json:"draft"`
 	CreatedAt    time.Time `json:"createdAt"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+	UserNotes    int       `json:"userNotesCount"`
+	Resolvable   int       `json:"resolvableDiscussionsCount"`
+	Resolved     int       `json:"resolvedDiscussionsCount"`
 	SourceBranch string    `json:"sourceBranch"`
 	TargetBranch string    `json:"targetBranch"`
 	Author       *wireUser `json:"author"`
@@ -278,19 +322,32 @@ type wireMR struct {
 	ApprovedBy struct {
 		Nodes []wireUser `json:"nodes"`
 	} `json:"approvedBy"`
-	Discussions struct {
+}
+
+type wireDiscussion struct {
+	Resolvable bool `json:"resolvable"`
+	Resolved   bool `json:"resolved"`
+	Notes      struct {
 		Nodes []struct {
-			Resolvable bool `json:"resolvable"`
-			Resolved   bool `json:"resolved"`
-			Notes      struct {
-				Nodes []struct {
-					System    bool      `json:"system"`
-					CreatedAt time.Time `json:"createdAt"`
-					Author    *wireUser `json:"author"`
-				} `json:"nodes"`
-			} `json:"notes"`
+			System    bool      `json:"system"`
+			CreatedAt time.Time `json:"createdAt"`
+			Author    *wireUser `json:"author"`
 		} `json:"nodes"`
-	} `json:"discussions"`
+	} `json:"notes"`
+}
+
+type discussionsPage struct {
+	Project *struct {
+		MergeRequest *struct {
+			Discussions struct {
+				PageInfo struct {
+					HasNextPage bool   `json:"hasNextPage"`
+					EndCursor   string `json:"endCursor"`
+				} `json:"pageInfo"`
+				Nodes []wireDiscussion `json:"nodes"`
+			} `json:"discussions"`
+		} `json:"mergeRequest"`
+	} `json:"project"`
 }
 
 type listPage struct {
@@ -330,16 +387,148 @@ func (c *Client) Fetch(ctx context.Context) (string, []MR, error) {
 
 		seen[mr.Key()] = true
 
-		lane, ok := Classify(me, mr)
-		if !ok {
+		// Classify only drops MRs on facts the list already has, so the ones it
+		// would drop never pay for their threads.
+		if _, ok := Classify(me, mr); !ok {
 			continue
 		}
 
-		mr.Lane = lane
 		out = append(out, mr)
 	}
 
+	if err := c.fillDiscussions(ctx, out); err != nil {
+		return "", nil, err
+	}
+
+	for i := range out {
+		out[i].Lane, _ = Classify(me, out[i])
+	}
+
 	return me, out, nil
+}
+
+// fillDiscussions gives every MR its threads, a few MRs at a time, reusing
+// the last fetch's threads for an MR whose stamp has not moved. The cache is
+// replaced only when every MR has its threads, so it holds exactly the MRs of
+// the last good refresh.
+func (c *Client) fillDiscussions(ctx context.Context, mrs []MR) error {
+	c.threadsMu.Lock()
+	prev := c.threads
+	c.threadsMu.Unlock()
+
+	now := c.now()
+	next := make(map[string]threadsEntry, len(mrs))
+
+	var nextMu sync.Mutex
+
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(discussionWorkers)
+
+	for i := range mrs {
+		key := mrs[i].Key()
+
+		if e, ok := prev[key]; ok && e.stamp == mrs[i].threadsStamp && now.Sub(e.fetched) < threadsMaxAge {
+			mrs[i].Discussions = e.discussions
+
+			nextMu.Lock()
+			next[key] = e
+			nextMu.Unlock()
+
+			continue
+		}
+
+		g.Go(func() error {
+			d, err := c.discussions(ctx, mrs[i].Project, mrs[i].IID)
+			if err != nil {
+				return fmt.Errorf("threads of %s: %w", mrs[i].Ref(), err)
+			}
+
+			mrs[i].Discussions = d
+
+			nextMu.Lock()
+			next[key] = threadsEntry{stamp: mrs[i].threadsStamp, fetched: now, discussions: d}
+			nextMu.Unlock()
+
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return err
+	}
+
+	c.threadsMu.Lock()
+	c.threads = next
+	c.threadsMu.Unlock()
+
+	return nil
+}
+
+// discussions pages through one MR's threads. A GraphQL timeout is retried
+// once, since a single slow MR should not cost the whole refresh.
+func (c *Client) discussions(ctx context.Context, project string, iid int) ([]Discussion, error) {
+	var (
+		out     []Discussion
+		after   any
+		retried bool
+	)
+
+	for {
+		var page discussionsPage
+
+		err := c.graphql(ctx, discussionsQuery, map[string]any{"p": project, "i": strconv.Itoa(iid), "after": after}, &page)
+
+		var gerr gqlErrors
+		if errors.As(err, &gerr) && gerr.mentions("timeout") && !retried {
+			retried = true
+
+			continue
+		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		if page.Project == nil || page.Project.MergeRequest == nil {
+			return out, nil
+		}
+
+		conn := page.Project.MergeRequest.Discussions
+		for _, d := range conn.Nodes {
+			out = append(out, convertDiscussion(d))
+		}
+
+		if !conn.PageInfo.HasNextPage || conn.PageInfo.EndCursor == "" {
+			return out, nil
+		}
+
+		after = conn.PageInfo.EndCursor
+	}
+}
+
+// threadsStamp is what has to hold still for an MR's cached threads to be
+// reused. updatedAt alone is not enough: GitLab touches an MR at most once a
+// minute for a new note (ThrottledTouch), and resolving or unresolving a
+// thread writes the notes with update_all, which never touches the MR unless
+// it was the last open thread. The counts cover both: a reply moves
+// userNotesCount, a resolve or unresolve moves resolvedDiscussionsCount.
+func threadsStamp(w wireMR) string {
+	return fmt.Sprintf("%s/%d/%d/%d", w.UpdatedAt.UTC().Format(time.RFC3339Nano), w.UserNotes, w.Resolvable, w.Resolved)
+}
+
+func convertDiscussion(d wireDiscussion) Discussion {
+	disc := Discussion{Resolvable: d.Resolvable, Resolved: d.Resolved}
+
+	for _, n := range d.Notes.Nodes {
+		note := Note{System: n.System, CreatedAt: n.CreatedAt}
+		if n.Author != nil {
+			note.Author = n.Author.Username
+		}
+
+		disc.Notes = append(disc.Notes, note)
+	}
+
+	return disc
 }
 
 // list pages through one of the current user's MR connections.
@@ -375,7 +564,7 @@ func (c *Client) list(ctx context.Context, field string) (string, []MR, error) {
 				c.mu.Unlock()
 
 				continue
-			case gerr.mentions("complexity") && first > 1:
+			case (gerr.mentions("complexity") || gerr.mentions("timeout")) && first > 1:
 				c.mu.Lock()
 				c.pageSize = max(first/2, 1)
 				c.mu.Unlock()
@@ -424,6 +613,7 @@ func (c *Client) convert(w wireMR, stateKnown bool) MR {
 		CreatedAt:        w.CreatedAt,
 		UpdatedAt:        w.UpdatedAt,
 		ReviewStateKnown: stateKnown,
+		threadsStamp:     threadsStamp(w),
 	}
 
 	if w.Author != nil {
@@ -456,21 +646,6 @@ func (c *Client) convert(w wireMR, stateKnown bool) MR {
 
 	for _, a := range w.ApprovedBy.Nodes {
 		mr.ApprovedBy = append(mr.ApprovedBy, a.Username)
-	}
-
-	for _, d := range w.Discussions.Nodes {
-		disc := Discussion{Resolvable: d.Resolvable, Resolved: d.Resolved}
-
-		for _, n := range d.Notes.Nodes {
-			note := Note{System: n.System, CreatedAt: n.CreatedAt}
-			if n.Author != nil {
-				note.Author = n.Author.Username
-			}
-
-			disc.Notes = append(disc.Notes, note)
-		}
-
-		mr.Discussions = append(mr.Discussions, disc)
 	}
 
 	return mr

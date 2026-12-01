@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/justinrush/q/internal/runner"
 )
@@ -110,6 +112,174 @@ func TestFetchPaginatesAndClassifies(t *testing.T) {
 		if lanes[iid] != lane {
 			t.Fatalf("MR %d lane = %q, want %q", iid, lanes[iid], lane)
 		}
+	}
+}
+
+func TestFetchLoadsThreadsPerMR(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu       sync.Mutex
+		threadsF = map[string]int{}
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req gqlRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		switch {
+		case strings.Contains(req.Query, "discussions("):
+			if strings.Contains(req.Query, "currentUser") {
+				t.Errorf("a list query asked for discussions")
+			}
+
+			iid := req.Variables["i"].(string)
+
+			mu.Lock()
+			threadsF[iid]++
+			calls := threadsF[iid]
+			mu.Unlock()
+
+			// MR 2 times out once, then answers in two pages.
+			if iid == "2" && calls == 1 {
+				_ = json.NewEncoder(w).Encode(map[string]any{"errors": []any{
+					map[string]any{"message": "Timeout on DiscussionConnection.nodes"},
+				}})
+
+				return
+			}
+
+			thread := map[string]any{"resolvable": true, "resolved": false, "notes": map[string]any{"nodes": []any{
+				map[string]any{"system": false, "createdAt": "2026-11-03T00:00:00Z", "author": map[string]any{"username": "bob"}},
+			}}}
+			next := ""
+
+			if iid == "2" && req.Variables["after"] == nil {
+				thread = map[string]any{"resolvable": false, "resolved": false, "notes": map[string]any{"nodes": []any{}}}
+				next = "d1"
+			}
+
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"project": map[string]any{"mergeRequest": map[string]any{
+				"discussions": map[string]any{
+					"pageInfo": map[string]any{"hasNextPage": next != "", "endCursor": next},
+					"nodes":    []any{thread},
+				},
+			}}}})
+		case strings.Contains(req.Query, "authoredMergeRequests"):
+			_ = json.NewEncoder(w).Encode(page([]any{mrNode(2, "me", false, "bob", "UNREVIEWED")}, ""))
+		default:
+			// MR 9 is someone else's draft: off the board, so its threads are
+			// never fetched.
+			_ = json.NewEncoder(w).Encode(page([]any{mrNode(9, "alice", true, "me", "UNREVIEWED")}, ""))
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(Instance{Name: "work", URL: srv.URL}, staticToken("tok"), srv.Client())
+
+	_, mrs, err := c.Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(mrs) != 1 || mrs[0].IID != 2 {
+		t.Fatalf("mrs = %+v", mrs)
+	}
+
+	if mrs[0].Lane != LaneRespond || len(mrs[0].Discussions) != 2 || mrs[0].OpenThreads() != 1 {
+		t.Fatalf("MR 2 = lane %q, %d threads (%d open)", mrs[0].Lane, len(mrs[0].Discussions), mrs[0].OpenThreads())
+	}
+
+	if threadsF["9"] != 0 || threadsF["2"] != 3 {
+		t.Fatalf("thread fetches = %v, want MR 2 three times (timeout, two pages) and MR 9 never", threadsF)
+	}
+}
+
+func TestFetchReusesThreadsWhileTheStampHolds(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu       sync.Mutex
+		resolved = 0
+		listed   = []int{1, 2}
+		fetches  = map[string]int{}
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req gqlRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+
+		mu.Lock()
+		defer mu.Unlock()
+
+		switch {
+		case strings.Contains(req.Query, "discussions("):
+			fetches[req.Variables["i"].(string)]++
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"project": map[string]any{"mergeRequest": map[string]any{
+				"discussions": map[string]any{"pageInfo": map[string]any{}, "nodes": []any{}},
+			}}}})
+		case strings.Contains(req.Query, "authoredMergeRequests"):
+			var nodes []any
+
+			for _, iid := range listed {
+				n := mrNode(iid, "me", false, "bob", "UNREVIEWED")
+				n["userNotesCount"], n["resolvableDiscussionsCount"] = 3, 2
+				// Resolving a thread on MR 1 moves only its resolved count:
+				// GitLab leaves updatedAt alone.
+				if iid == 1 {
+					n["resolvedDiscussionsCount"] = resolved
+				}
+
+				nodes = append(nodes, n)
+			}
+
+			_ = json.NewEncoder(w).Encode(page(nodes, ""))
+		default:
+			_ = json.NewEncoder(w).Encode(page(nil, ""))
+		}
+	}))
+	defer srv.Close()
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	c := NewClient(Instance{Name: "work", URL: srv.URL}, staticToken("tok"), srv.Client())
+	c.now = func() time.Time { return now }
+
+	fetch := func(want map[string]int) {
+		t.Helper()
+
+		if _, _, err := c.Fetch(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+
+		if fmt.Sprint(fetches) != fmt.Sprint(want) {
+			t.Fatalf("thread fetches = %v, want %v", fetches, want)
+		}
+	}
+
+	fetch(map[string]int{"1": 1, "2": 1})
+	fetch(map[string]int{"1": 1, "2": 1}) // nothing moved: all cached
+
+	mu.Lock()
+	resolved = 1
+	mu.Unlock()
+	fetch(map[string]int{"1": 2, "2": 1}) // only MR 1's stamp moved
+
+	now = now.Add(threadsMaxAge)
+	fetch(map[string]int{"1": 3, "2": 2}) // too old: everything again
+
+	mu.Lock()
+	listed = []int{1}
+	mu.Unlock()
+	fetch(map[string]int{"1": 3, "2": 2})
+
+	c.threadsMu.Lock()
+	defer c.threadsMu.Unlock()
+
+	if len(c.threads) != 1 {
+		t.Fatalf("cache holds %d MRs, want only the one still listed", len(c.threads))
 	}
 }
 

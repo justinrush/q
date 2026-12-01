@@ -167,6 +167,9 @@ type MR struct {
 	Lane Lane `json:"lane"`
 	// LocalPath is a local checkout of the project, when one was found.
 	LocalPath string `json:"localPath,omitempty"`
+
+	// threadsStamp decides whether the client can reuse its cached threads.
+	threadsStamp string
 }
 
 // Key identifies an MR across instances.
