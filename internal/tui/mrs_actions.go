@@ -74,6 +74,12 @@ func (a *App) handleMRIntent(msg tea.Msg) (tea.Cmd, bool) {
 		return emit(toastMsg{text: m.Text, err: m.Err}), true
 	case refreshGitLabMsg:
 		return a.refreshGitLab(), true
+	case mrFilterPromptMsg:
+		return a.showMRFilter(), true
+	case setMRFilterMsg:
+		a.mrs.SetFilter(m.Project)
+
+		return nil, true
 	case gitlabStatsMsg:
 		a.modal = newHelp(gitlabStatsBody(a.mrs.State(), time.Now()))
 
@@ -483,4 +489,31 @@ func (f *gitlabForm) View(width, height int) string {
 		styles.CardDetail.Render("Saving restarts the daemon so it starts polling."))
 
 	return center(styles.Modal.Render(lipgloss.JoinVertical(lipgloss.Left, rows...)), width, height)
+}
+
+// showMRFilter offers the projects on the MR board as a filter.
+func (a *App) showMRFilter() tea.Cmd {
+	names, counts := a.mrs.Projects()
+	if len(names) == 0 {
+		return emit(toastMsg{text: "no merge requests to filter"})
+	}
+
+	items := make([]listItem, 0, len(names)+1)
+	items = append(items, listItem{Key: "", Label: "all repos"})
+
+	for _, name := range names {
+		items = append(items, listItem{
+			Key:      name,
+			Label:    name,
+			Detail:   fmt.Sprintf("%d MR(s)", counts[name]),
+			ColorIdx: a.mrs.ProjectColor(name),
+			Colored:  true,
+		})
+	}
+
+	a.modal = newList("Filter MRs", "show only one repo", items, func(picked string) tea.Cmd {
+		return emit(setMRFilterMsg{Project: picked})
+	})
+
+	return nil
 }

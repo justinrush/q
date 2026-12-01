@@ -614,6 +614,10 @@ func (a *App) status() string {
 		parts = append(parts, styles.CardWaiting.Render(label+" (esc clears)"))
 	}
 
+	if label := a.mrs.FilterLabel(); label != "" && a.active == tabMRs {
+		parts = append(parts, styles.CardWaiting.Render(label+" (esc clears)"))
+	}
+
 	if a.toast.text != "" {
 		style := styles.Toast
 		if a.toast.err {

@@ -251,22 +251,24 @@ it to add an instance. That writes the config and restarts the daemon.
 | `waiting` | your MRs waiting on someone else: a reviewer has not looked yet, review was re-requested, or it is approved and waiting to merge. A card says `no reviewer` when nobody is assigned |
 | `respond` | your MRs where someone else has the last word in an unresolved thread, or a reviewer requested changes |
 | `pqa:waiting` | someone else's MRs you review that need you: not reviewed yet, review re-requested, or the author answered one of your threads |
-| `pqa:done` | MRs you reviewed where the next move is the author's |
+| `pqa:done` | MRs you approved, even with threads still open, or reviewed where the next move is the author's |
 
 Drafts by other people are left off. Lanes use each reviewer's review state
 where GitLab reports it (17.x and later); on older servers they fall back to
 reading the threads. Cards move between lanes and drop off when merged or
 closed on their own, because the daemon polls each instance on its own
-interval, five minutes unless `refresh` says otherwise.
+interval, five minutes unless `refresh` says otherwise. Each lane lists the most
+recently updated MR first, and each repo gets its own stripe color.
 
 | key | does |
 |---|---|
-| `o` / `enter` | open the MR in the browser |
+| `o` / `enter` / double-click | open the MR in the browser |
 | `n` | start a mission on it: pick an operation, and the form opens with the MR's repo added if the operation lacks it and checked out on the MR's own source branch, so pushing updates the MR. q never deletes a branch it checked out this way. MRs from forks branch from the target instead |
 | `c` | close the MR, after asking |
 | `d` | mark it draft, after asking |
 | `r` | refresh now |
 | `i` | refresh stats: last, average, p50, p95, and max duration over the last fifty refreshes, failures, and the last error |
+| `/` | show only one repo, picked from the repos on the board; `esc` clears it |
 
 The line above the lanes shows each instance's interval, last refresh time, and
 p95, so you can see whether to tighten or loosen `refresh`. q reads GitLab's

@@ -12,10 +12,11 @@ package gitlab
 //     waiting on merge, and an MR with no reviewer yet.
 //
 // MRs me reviews:
+//   - pqa:done: me has approved, whatever threads are still open, or me has
+//     reviewed and the ball is with the author.
 //   - pqa:waiting: me has not reviewed (or review was re-requested, which
 //     GitLab reports as unreviewed again), or the author answered last in an
 //     unresolved thread me took part in.
-//   - pqa:done: me has reviewed and the ball is with the author.
 //
 // On a GitLab too old to report review states, pqa:done falls back to "me
 // approved, or me commented and has the last word in every open thread me is in".
@@ -58,6 +59,12 @@ func classifyAuthored(me string, mr MR) Lane {
 }
 
 func classifyReview(me string, mr MR) Lane {
+	// An approval is me signing off: open threads after it are the author's to
+	// tidy up and do not need me again.
+	if mr.ApprovedByUser(me) {
+		return LanePQADone
+	}
+
 	// The author answering one of my threads puts it back on me whatever my
 	// review state says: GitLab does not reset the state for a reply.
 	for _, d := range mr.Discussions {
@@ -70,18 +77,10 @@ func classifyReview(me string, mr MR) Lane {
 		r, _ := mr.Reviewer(me)
 		switch r.State {
 		case ReviewUnreviewed, ReviewStarted, ReviewUnknown:
-			if mr.ApprovedByUser(me) {
-				return LanePQADone
-			}
-
 			return LanePQAWaiting
 		default:
 			return LanePQADone
 		}
-	}
-
-	if mr.ApprovedByUser(me) {
-		return LanePQADone
 	}
 
 	commented := false

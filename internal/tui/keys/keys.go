@@ -204,6 +204,8 @@ type MRs struct {
 	Add     key.Binding
 	Refresh key.Binding
 	Stats   key.Binding
+	Filter  key.Binding
+	Clear   key.Binding
 }
 
 // NewMRs returns the merge request board bindings.
@@ -222,12 +224,14 @@ func NewMRs() MRs {
 		Add:     key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add GitLab")),
 		Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh now")),
 		Stats:   key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "refresh stats")),
+		Filter:  key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter by repo")),
+		Clear:   key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear filter")),
 	}
 }
 
 // ShortHelp implements help.KeyMap.
 func (m MRs) ShortHelp() []key.Binding {
-	return []key.Binding{m.Left, m.Down, m.Open, m.New, m.Close, m.Draft, m.Refresh}
+	return []key.Binding{m.Left, m.Down, m.Open, m.New, m.Close, m.Draft, m.Filter, m.Refresh}
 }
 
 // FullHelp implements help.KeyMap.
@@ -235,6 +239,7 @@ func (m MRs) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{m.Left, m.Right, m.Up, m.Down, m.First},
 		{m.Open, m.New, m.Close, m.Draft},
+		{m.Filter, m.Clear},
 		{m.Add, m.Refresh, m.Stats},
 	}
 }
