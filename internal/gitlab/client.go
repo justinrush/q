@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/justinrush/q/internal/runner"
 )
 
@@ -67,7 +69,7 @@ type Client struct {
 	// noReviewState is set once the server has rejected reviewState, so later
 	// polls do not pay for the failed attempt again.
 	noReviewState bool
-	// pageSize shrinks when the server says a query is too complex.
+	// pageSize shrinks when the server says a query is too complex or timed out.
 	pageSize int
 }
 
@@ -78,7 +80,7 @@ func NewClient(inst Instance, tokens TokenSource, httpClient *http.Client) *Clie
 		httpClient = &http.Client{Timeout: 60 * time.Second}
 	}
 
-	return &Client{inst: inst, http: httpClient, tokens: tokens, pageSize: 20}
+	return &Client{inst: inst, http: httpClient, tokens: tokens, pageSize: 50}
 }
 
 // Instance returns the instance this client talks to.
@@ -217,6 +219,11 @@ func truncate(s string, n int) string {
 
 // mrFields is the fragment every list query asks for. %s is where the review
 // state goes, left out on servers that do not know it.
+//
+// Discussions are deliberately not here: resolving every note's author across
+// a page of MRs is slow enough on a busy instance (12-17s for 20 MRs on
+// Cloudlab) that some pages overrun GitLab's per-request GraphQL timeout and
+// fail the whole refresh. They are fetched per MR by discussionsQuery instead.
 const mrFields = `
 fragment mr on MergeRequest {
   iid title webUrl draft createdAt updatedAt sourceBranch targetBranch
@@ -226,9 +233,24 @@ fragment mr on MergeRequest {
   headPipeline { status }
   reviewers { nodes { username mergeRequestInteraction { approved %s } } }
   approvedBy { nodes { username } }
-  discussions(first: 100) { nodes { resolvable resolved
-    notes(first: 50) { nodes { system createdAt author { username } } } } }
 }`
+
+// discussionsQuery pages through one MR's threads.
+const discussionsQuery = `
+query($p: ID!, $i: String!, $after: String) {
+  project(fullPath: $p) {
+    mergeRequest(iid: $i) {
+      discussions(first: 100, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes { resolvable resolved
+          notes(first: 50) { nodes { system createdAt author { username } } } }
+      }
+    }
+  }
+}`
+
+// discussionWorkers bounds how many MRs' threads are fetched at once.
+const discussionWorkers = 4
 
 const listQuery = `
 query($first: Int!, $after: String) {
@@ -278,19 +300,32 @@ type wireMR struct {
 	ApprovedBy struct {
 		Nodes []wireUser `json:"nodes"`
 	} `json:"approvedBy"`
-	Discussions struct {
+}
+
+type wireDiscussion struct {
+	Resolvable bool `json:"resolvable"`
+	Resolved   bool `json:"resolved"`
+	Notes      struct {
 		Nodes []struct {
-			Resolvable bool `json:"resolvable"`
-			Resolved   bool `json:"resolved"`
-			Notes      struct {
-				Nodes []struct {
-					System    bool      `json:"system"`
-					CreatedAt time.Time `json:"createdAt"`
-					Author    *wireUser `json:"author"`
-				} `json:"nodes"`
-			} `json:"notes"`
+			System    bool      `json:"system"`
+			CreatedAt time.Time `json:"createdAt"`
+			Author    *wireUser `json:"author"`
 		} `json:"nodes"`
-	} `json:"discussions"`
+	} `json:"notes"`
+}
+
+type discussionsPage struct {
+	Project *struct {
+		MergeRequest *struct {
+			Discussions struct {
+				PageInfo struct {
+					HasNextPage bool   `json:"hasNextPage"`
+					EndCursor   string `json:"endCursor"`
+				} `json:"pageInfo"`
+				Nodes []wireDiscussion `json:"nodes"`
+			} `json:"discussions"`
+		} `json:"mergeRequest"`
+	} `json:"project"`
 }
 
 type listPage struct {
@@ -330,16 +365,102 @@ func (c *Client) Fetch(ctx context.Context) (string, []MR, error) {
 
 		seen[mr.Key()] = true
 
-		lane, ok := Classify(me, mr)
-		if !ok {
+		// Classify only drops MRs on facts the list already has, so the ones it
+		// would drop never pay for their threads.
+		if _, ok := Classify(me, mr); !ok {
 			continue
 		}
 
-		mr.Lane = lane
 		out = append(out, mr)
 	}
 
+	if err := c.fillDiscussions(ctx, out); err != nil {
+		return "", nil, err
+	}
+
+	for i := range out {
+		out[i].Lane, _ = Classify(me, out[i])
+	}
+
 	return me, out, nil
+}
+
+// fillDiscussions fetches every MR's threads, a few MRs at a time.
+func (c *Client) fillDiscussions(ctx context.Context, mrs []MR) error {
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(discussionWorkers)
+
+	for i := range mrs {
+		g.Go(func() error {
+			d, err := c.discussions(ctx, mrs[i].Project, mrs[i].IID)
+			if err != nil {
+				return fmt.Errorf("threads of %s: %w", mrs[i].Ref(), err)
+			}
+
+			mrs[i].Discussions = d
+
+			return nil
+		})
+	}
+
+	return g.Wait()
+}
+
+// discussions pages through one MR's threads. A GraphQL timeout is retried
+// once, since a single slow MR should not cost the whole refresh.
+func (c *Client) discussions(ctx context.Context, project string, iid int) ([]Discussion, error) {
+	var (
+		out     []Discussion
+		after   any
+		retried bool
+	)
+
+	for {
+		var page discussionsPage
+
+		err := c.graphql(ctx, discussionsQuery, map[string]any{"p": project, "i": strconv.Itoa(iid), "after": after}, &page)
+
+		var gerr gqlErrors
+		if errors.As(err, &gerr) && gerr.mentions("timeout") && !retried {
+			retried = true
+
+			continue
+		}
+
+		if err != nil {
+			return nil, err
+		}
+
+		if page.Project == nil || page.Project.MergeRequest == nil {
+			return out, nil
+		}
+
+		conn := page.Project.MergeRequest.Discussions
+		for _, d := range conn.Nodes {
+			out = append(out, convertDiscussion(d))
+		}
+
+		if !conn.PageInfo.HasNextPage || conn.PageInfo.EndCursor == "" {
+			return out, nil
+		}
+
+		after = conn.PageInfo.EndCursor
+	}
+}
+
+func convertDiscussion(d wireDiscussion) Discussion {
+	disc := Discussion{Resolvable: d.Resolvable, Resolved: d.Resolved}
+
+	for _, n := range d.Notes.Nodes {
+		note := Note{System: n.System, CreatedAt: n.CreatedAt}
+		if n.Author != nil {
+			note.Author = n.Author.Username
+		}
+
+		disc.Notes = append(disc.Notes, note)
+	}
+
+	return disc
 }
 
 // list pages through one of the current user's MR connections.
@@ -375,7 +496,7 @@ func (c *Client) list(ctx context.Context, field string) (string, []MR, error) {
 				c.mu.Unlock()
 
 				continue
-			case gerr.mentions("complexity") && first > 1:
+			case (gerr.mentions("complexity") || gerr.mentions("timeout")) && first > 1:
 				c.mu.Lock()
 				c.pageSize = max(first/2, 1)
 				c.mu.Unlock()
@@ -456,21 +577,6 @@ func (c *Client) convert(w wireMR, stateKnown bool) MR {
 
 	for _, a := range w.ApprovedBy.Nodes {
 		mr.ApprovedBy = append(mr.ApprovedBy, a.Username)
-	}
-
-	for _, d := range w.Discussions.Nodes {
-		disc := Discussion{Resolvable: d.Resolvable, Resolved: d.Resolved}
-
-		for _, n := range d.Notes.Nodes {
-			note := Note{System: n.System, CreatedAt: n.CreatedAt}
-			if n.Author != nil {
-				note.Author = n.Author.Username
-			}
-
-			disc.Notes = append(disc.Notes, note)
-		}
-
-		mr.Discussions = append(mr.Discussions, disc)
 	}
 
 	return mr
