@@ -100,7 +100,8 @@ func tuiOptions() (tui.Options, error) {
 			NestedMissions: cfg.Features.NestedMissions,
 			DebriefPanes:   cfg.Features.DebriefPanes,
 		},
-		SaveFeatures: saveFeatureFlags,
+		SaveFeatures:       saveFeatureFlags,
+		SaveGitLabInstance: saveGitLabInstance,
 		Repos: git.ScanOptions{
 			Roots:    cfg.Repos.Roots,
 			MaxDepth: cfg.Repos.MaxDepth,

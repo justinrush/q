@@ -30,10 +30,11 @@ const (
 	toolAgy       toolName = "agy"
 	toolOpencode  toolName = "opencode"
 	toolOsaScript toolName = "osascript"
+	toolGlab      toolName = "glab"
 )
 
 // allTools lists every tool, in the order q doctor reports them.
-var allTools = []toolName{toolGit, toolTmux, toolClaude, toolCodex, toolAgy, toolOpencode, toolOsaScript}
+var allTools = []toolName{toolGit, toolTmux, toolClaude, toolCodex, toolAgy, toolOpencode, toolOsaScript, toolGlab}
 
 // defaultRequiredTools lists the tools q cannot function at all without.
 //
@@ -117,6 +118,7 @@ var fallbacks = map[toolName][]string{
 	toolOsaScript: {"/usr/bin/osascript"},
 	toolAgy:       {"~/.local/bin/agy", "/opt/homebrew/bin/agy"},
 	toolOpencode:  {"~/.opencode/bin/opencode", "~/.local/bin/opencode", "/opt/homebrew/bin/opencode"},
+	toolGlab:      {"/opt/homebrew/bin/glab", "/usr/local/bin/glab"},
 }
 
 // toolResolver caches tool paths for the lifetime of a process. It is safe for

@@ -92,6 +92,9 @@ type CreateMissionRequest struct {
 	// BaseBranches names the branch each repo's worktree is based on, keyed by
 	// repo name. Repos it does not mention use their own default branch.
 	BaseBranches map[string]string `json:"baseBranches,omitempty"`
+	// CheckoutBranches names, per repo, an existing branch to check out instead
+	// of cutting a mission branch, e.g. a merge request's source branch.
+	CheckoutBranches map[string]string `json:"checkoutBranches,omitempty"`
 	// InheritFrom names a mission whose setup this one copies: its operation,
 	// agent, model, effort, repositories, and base branches.
 	//

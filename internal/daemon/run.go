@@ -56,6 +56,10 @@ func Run(ctx context.Context, cfg RunConfig) error {
 	// agent, and nothing that opens a board should wait on that.
 	go svc.RunModelRefresher(ctx)
 
+	// Each GitLab instance is polled on its own interval. This returns at once
+	// when none is configured.
+	go svc.RunGitLabPollers(ctx)
+
 	// Hook events are reduced on a single goroutine, so the HTTP handler can answer
 	// instantly and no lock is held while other work happens.
 	queue := newHookQueue()

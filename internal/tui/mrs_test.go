@@ -1,0 +1,280 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/justinrush/q/internal/api"
+	"github.com/justinrush/q/internal/gitlab"
+	"github.com/justinrush/q/internal/mission"
+)
+
+func testMR(iid int, lane gitlab.Lane, title string) gitlab.MR {
+	return gitlab.MR{
+		Instance: "work", Project: "g/proj", IID: iid, Title: title, Lane: lane,
+		Author: "me", SourceBranch: "feat/" + title, TargetBranch: "main",
+		WebURL: "https://gl/g/proj/-/merge_requests/1", SSHURL: "git@gl.example.com:g/proj.git",
+		LocalPath: "/src/proj", UpdatedAt: time.Now().Add(-time.Hour),
+	}
+}
+
+func testGitLabState(mrs ...gitlab.MR) api.GitLabState {
+	return api.GitLabState{
+		Instances: []api.GitLabInstanceStatus{{
+			Name: "work", URL: "https://gl", Refresh: 5 * time.Minute, User: "me",
+			Stats: api.GitLabStats{Runs: 3, LastStart: time.Now().Add(-time.Minute), LastDuration: 1800 * time.Millisecond, P95: 2400 * time.Millisecond},
+		}},
+		MRs: mrs,
+	}
+}
+
+func TestEveryMRBindingHasAHandler(t *testing.T) {
+	view := NewMRBoard()
+
+	for _, group := range view.keys.FullHelp() {
+		for _, b := range group {
+			for _, k := range b.Keys() {
+				if _, ok := mrActions[k]; !ok {
+					t.Errorf("key %q is bound to %q but has no handler", k, b.Help().Key)
+				}
+			}
+		}
+	}
+}
+
+func TestMRBoardRendersLanesAndStatus(t *testing.T) {
+	view := NewMRBoard()
+	view.SetSize(160, 40)
+	view.SetState(testGitLabState(
+		testMR(1, gitlab.LaneDraft, "drafty"),
+		testMR(2, gitlab.LaneRespond, "needs answers"),
+	))
+
+	out := view.View()
+
+	for _, want := range []string{"DRAFT 1", "WAITING 0", "RESPOND 1", "PQA:WAITING 0", "PQA:DONE 0", "drafty", "needs answers", "work every 5m", "p95 2.4s"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("view missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestMRBoardEmptyStates(t *testing.T) {
+	view := NewMRBoard()
+	view.SetSize(160, 40)
+
+	if out := view.View(); !strings.Contains(out, "Loading") {
+		t.Errorf("before any state: %s", out)
+	}
+
+	view.SetState(api.GitLabState{})
+
+	if out := view.View(); !strings.Contains(out, "Press a to add one") {
+		t.Errorf("with no instance: %s", out)
+	}
+
+	// Narrow terminals show one lane at a time and must not panic.
+	view.SetSize(40, 10)
+	view.SetState(testGitLabState(testMR(1, gitlab.LaneWaiting, "x")))
+	_ = view.View()
+}
+
+func TestMRBoardSelectionFollowsTheCardAcrossRefreshes(t *testing.T) {
+	view := NewMRBoard()
+	view.SetSize(160, 40)
+	view.SetState(testGitLabState(testMR(1, gitlab.LaneDraft, "a"), testMR(2, gitlab.LaneDraft, "b")))
+	view.Update(keyMsg("j"))
+
+	if mr, _ := view.Selected(); mr.IID != 2 {
+		t.Fatalf("selected %d, want 2", mr.IID)
+	}
+
+	// A refresh that reorders the lane keeps the same card selected.
+	view.SetState(testGitLabState(testMR(3, gitlab.LaneDraft, "c"), testMR(2, gitlab.LaneDraft, "b"), testMR(1, gitlab.LaneDraft, "a")))
+
+	if mr, _ := view.Selected(); mr.IID != 2 {
+		t.Fatalf("after refresh selected %d, want 2", mr.IID)
+	}
+
+	// When the card leaves, the cursor stays in range.
+	view.SetState(testGitLabState(testMR(1, gitlab.LaneDraft, "a")))
+
+	if mr, ok := view.Selected(); !ok || mr.IID != 1 {
+		t.Fatalf("after removal selected %+v", mr)
+	}
+}
+
+func TestMRKeysEmitIntents(t *testing.T) {
+	view := NewMRBoard()
+	view.SetState(testGitLabState(testMR(1, gitlab.LaneWaiting, "x")))
+	view.Update(keyMsg("l")) // waiting lane
+
+	cases := map[string]any{
+		"o": openMRMsg{}, "n": mrMissionMsg{}, "c": closeMRMsg{}, "d": draftMRMsg{},
+		"a": addGitLabMsg{}, "r": refreshGitLabMsg{}, "i": gitlabStatsMsg{},
+	}
+
+	for k, want := range cases {
+		cmd := view.Update(keyMsg(k))
+		if cmd == nil {
+			t.Errorf("%s produced nothing", k)
+
+			continue
+		}
+
+		if got := cmd(); typeName(got) != typeName(want) {
+			t.Errorf("%s produced %T, want %T", k, got, want)
+		}
+	}
+
+	// Card actions on an empty lane do nothing.
+	view.Update(keyMsg("h"))
+
+	for _, k := range []string{"o", "n", "c", "d"} {
+		if cmd := view.Update(keyMsg(k)); cmd != nil {
+			t.Errorf("%s on an empty lane produced a command", k)
+		}
+	}
+}
+
+func typeName(v any) string { return fmt.Sprintf("%T", v) }
+
+func TestCloseAndDraftAskFirst(t *testing.T) {
+	a := testApp(t)
+	mr := testMR(4, gitlab.LaneWaiting, "Fix the thing")
+
+	a.Update(closeMRMsg{MR: mr})
+
+	confirm, ok := a.modal.(*confirmModal)
+	if !ok || !strings.Contains(confirm.body, `Are you sure you want to close "Fix the thing"?`) {
+		t.Fatalf("close modal = %#v", a.modal)
+	}
+
+	a.modal = nil
+	a.Update(draftMRMsg{MR: mr})
+
+	confirm, ok = a.modal.(*confirmModal)
+	if !ok || !strings.Contains(confirm.body, `set "Fix the thing" to draft`) {
+		t.Fatalf("draft modal = %#v", a.modal)
+	}
+
+	a.modal = nil
+	mr.Draft = true
+
+	if _, cmd := a.Update(draftMRMsg{MR: mr}); a.modal != nil || cmd == nil {
+		t.Fatal("an MR that is already a draft should only toast")
+	}
+}
+
+func TestMissionForMR(t *testing.T) {
+	mr := testMR(7, gitlab.LaneRespond, "Add widgets")
+
+	t.Run("adds the repo when the operation lacks it", func(t *testing.T) {
+		op := mission.Operation{ID: "op1", Repos: []mission.Repo{{Name: "other", Path: "/src/other"}}}
+
+		ms, note, err := missionForMR(mr, op, "me")
+		if err != nil || note != "" {
+			t.Fatal(err, note)
+		}
+
+		if len(ms.ExtraRepos) != 1 || ms.ExtraRepos[0].Path != "/src/proj" || ms.ExtraRepos[0].Name != "proj" {
+			t.Fatalf("extra repos = %+v", ms.ExtraRepos)
+		}
+
+		if ms.CheckoutBranches["proj"] != "feat/Add widgets" || ms.OperationID != "op1" {
+			t.Fatalf("mission = %+v", ms)
+		}
+
+		if !strings.Contains(ms.Name, "!7") || !strings.Contains(ms.Prompt, "unresolved review threads") {
+			t.Fatalf("name %q prompt %q", ms.Name, ms.Prompt)
+		}
+	})
+
+	t.Run("reuses the operation's repo matched by origin", func(t *testing.T) {
+		op := mission.Operation{ID: "op1", Repos: []mission.Repo{{Name: "proj-main", Path: "/elsewhere/proj", URL: "gl.example.com/g/proj"}}}
+
+		ms, _, err := missionForMR(mr, op, "me")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(ms.ExtraRepos) != 0 || ms.CheckoutBranches["proj-main"] == "" {
+			t.Fatalf("mission = %+v", ms)
+		}
+	})
+
+	t.Run("refuses a name clash", func(t *testing.T) {
+		op := mission.Operation{ID: "op1", Name: "ops", Repos: []mission.Repo{{Name: "proj", Path: "/other/proj"}}}
+
+		if _, _, err := missionForMR(mr, op, "me"); err == nil {
+			t.Fatal("expected an error")
+		}
+	})
+
+	t.Run("a fork branches from the target", func(t *testing.T) {
+		fork := mr
+		fork.SourceProject = "someone/proj"
+
+		ms, note, err := missionForMR(fork, mission.Operation{ID: "op1"}, "me")
+		if err != nil || note == "" || ms.BaseBranches["proj"] != "main" || len(ms.CheckoutBranches) != 0 {
+			t.Fatalf("mission = %+v note %q err %v", ms, note, err)
+		}
+	})
+
+	t.Run("needs a local checkout", func(t *testing.T) {
+		missing := mr
+		missing.LocalPath = ""
+
+		if _, _, err := missionForMR(missing, mission.Operation{ID: "op1"}, "me"); err == nil {
+			t.Fatal("expected an error")
+		}
+	})
+}
+
+func TestGitLabFormValidates(t *testing.T) {
+	form := newGitLabForm()
+
+	if next, _ := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); next == nil || form.err == "" {
+		t.Fatal("an empty form was accepted")
+	}
+
+	form.fields[0].SetValue("work")
+	form.fields[1].SetValue("https://gl.example.com")
+	form.fields[2].SetValue("10m")
+
+	next, cmd := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if next != nil || cmd == nil {
+		t.Fatalf("valid form not submitted: %s", form.err)
+	}
+
+	msg, ok := cmd().(submitGitLabMsg)
+	if !ok || msg.Instance.Name != "work" || msg.Instance.Refresh != 10*time.Minute {
+		t.Fatalf("submitted %#v", msg)
+	}
+}
+
+func TestMRTabIsReachable(t *testing.T) {
+	a := testApp(t)
+	a.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
+	a.Update(keyMsg("M"))
+
+	if a.active != tabMRs {
+		t.Fatalf("active = %d", a.active)
+	}
+
+	if out := a.View(); !strings.Contains(out, "MRs") {
+		t.Fatalf("header lacks the tab:\n%s", out)
+	}
+
+	// The third tab is clickable in the header.
+	a.active = tabBoard
+	x := 2 + len(" Board ") + 1 + len(" Operations ") + 1 + 1
+	a.Update(tea.MouseMsg{X: x, Y: 0, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft})
+
+	if a.active != tabMRs {
+		t.Fatalf("click at %d selected tab %d", x, a.active)
+	}
+}

@@ -25,7 +25,9 @@ tracked files only, so run any install or initialization step yourself if you
 need one.
 {{range .Repos}}
 - {{.Name}}: ./{{.Name}} (branch {{.Branch}}, from {{.BaseRef}} at {{.ShortSHA}})
-{{- if .SelectedBase}}
+{{- if .Adopted}}
+  {{.Branch}} is an existing branch checked out directly, not a mission branch; pushing it updates its merge request.
+{{- else if .SelectedBase}}
   User-selected existing branch: {{.SelectedBase}} on origin. {{.Branch}} is this mission's isolated working branch.
 {{- end}}
 {{- end}}
@@ -63,6 +65,7 @@ type promptRepo struct {
 	BaseRef      string
 	ShortSHA     string
 	SelectedBase string
+	Adopted      bool
 }
 
 // ComposePrompt builds the prompt for a
@@ -89,6 +92,7 @@ func ComposePrompt(operation Operation, ms Mission) (string, error) {
 			BaseRef:      shortRef(work.BaseRef),
 			ShortSHA:     shortSHA(work.BaseSHA),
 			SelectedBase: strings.TrimSpace(ms.BaseBranches[work.RepoName]),
+			Adopted:      work.Adopted,
 		})
 	}
 

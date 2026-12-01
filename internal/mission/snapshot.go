@@ -76,6 +76,7 @@ func cloneMission(t Mission) Mission {
 	t.Badges = slices.Clone(t.Badges)
 	t.LocalBadges = slices.Clone(t.LocalBadges)
 	t.BaseBranches = maps.Clone(t.BaseBranches)
+	t.CheckoutBranches = maps.Clone(t.CheckoutBranches)
 	t.ChildReports = maps.Clone(t.ChildReports)
 	// Usage values and the Codex checkpoint are shared, not copied: neither is
 	// ever modified in place (see their types). Together they are most of a busy

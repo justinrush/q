@@ -131,6 +131,19 @@ func (a *App) applyEvent(event api.Event) tea.Cmd {
 		a.snapshot.Limits = snap.Limits
 		a.snapshot.Self = snap.Self
 		a.snapshot.Peer = snap.Peer
+
+		// Every connection opens with a snapshot, and the MR board is not part
+		// of it, so a reconnect re-reads the board for anything it missed.
+		return tea.Batch(a.applySnapshot(a.snapshot), a.fetchGitLab())
+	case api.EventGitLab:
+		var state api.GitLabState
+		if err := event.Decode(&state); err != nil {
+			return nil
+		}
+
+		a.mrs.SetState(state)
+
+		return nil
 	case api.EventLimits:
 		var limits api.Limits
 		if err := event.Decode(&limits); err != nil {
@@ -266,19 +279,20 @@ func (a *App) messageAgentCmd(id mission.MissionID, text string) tea.Cmd {
 func (a *App) createMission(msg submitMissionMsg) tea.Cmd {
 	return func() tea.Msg {
 		ms, err := a.client.CreateMission(a.ctx(), api.CreateMissionRequest{
-			OperationID:  msg.OperationID,
-			Name:         msg.Name,
-			Prompt:       msg.Prompt,
-			Tool:         msg.Tool,
-			Model:        msg.Model,
-			Effort:       msg.Effort,
-			PlanMode:     msg.PlanMode,
-			PlanTool:     msg.PlanTool,
-			PlanModel:    msg.PlanModel,
-			PlanEffort:   msg.PlanEffort,
-			ExtraRepos:   msg.ExtraRepos,
-			BaseBranches: msg.BaseBranches,
-			Pin:          msg.Pin,
+			OperationID:      msg.OperationID,
+			Name:             msg.Name,
+			Prompt:           msg.Prompt,
+			Tool:             msg.Tool,
+			Model:            msg.Model,
+			Effort:           msg.Effort,
+			PlanMode:         msg.PlanMode,
+			PlanTool:         msg.PlanTool,
+			PlanModel:        msg.PlanModel,
+			PlanEffort:       msg.PlanEffort,
+			ExtraRepos:       msg.ExtraRepos,
+			BaseBranches:     msg.BaseBranches,
+			CheckoutBranches: msg.CheckoutBranches,
+			Pin:              msg.Pin,
 		})
 		if err != nil {
 			return toastMsg{text: err.Error(), err: true}

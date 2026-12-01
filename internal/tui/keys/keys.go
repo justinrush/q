@@ -17,6 +17,7 @@ type Global struct {
 	PrevTab    key.Binding
 	Board      key.Binding
 	Operations key.Binding
+	MRs        key.Binding
 	Refresh    key.Binding
 	Help       key.Binding
 	Features   key.Binding
@@ -30,6 +31,7 @@ func NewGlobal() Global {
 		PrevTab:    key.NewBinding(key.WithKeys("shift+tab")),
 		Board:      key.NewBinding(key.WithKeys("B"), key.WithHelp("B", "board")),
 		Operations: key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "operations")),
+		MRs:        key.NewBinding(key.WithKeys("M"), key.WithHelp("M", "merge requests")),
 		Refresh:    key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "refresh")),
 		Features:   key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "features")),
 		Help:       key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
@@ -44,7 +46,7 @@ func (g Global) ShortHelp() []key.Binding {
 
 // FullHelp implements help.KeyMap.
 func (g Global) FullHelp() [][]key.Binding {
-	return [][]key.Binding{{g.NextTab, g.Board, g.Operations}, {g.Refresh, g.Features, g.Help, g.Quit}}
+	return [][]key.Binding{{g.NextTab, g.Board, g.Operations, g.MRs}, {g.Refresh, g.Features, g.Help, g.Quit}}
 }
 
 // Board bindings, available on the kanban view.
@@ -187,6 +189,56 @@ func (t Operations) FullHelp() [][]key.Binding {
 	return [][]key.Binding{{t.Up, t.Down, t.Detail}, {t.New, t.Edit, t.Delete}}
 }
 
+// MRs bindings, available on the merge request board.
+type MRs struct {
+	Left    key.Binding
+	Right   key.Binding
+	Up      key.Binding
+	Down    key.Binding
+	First   key.Binding
+	Last    key.Binding
+	Open    key.Binding
+	New     key.Binding
+	Close   key.Binding
+	Draft   key.Binding
+	Add     key.Binding
+	Refresh key.Binding
+	Stats   key.Binding
+}
+
+// NewMRs returns the merge request board bindings.
+func NewMRs() MRs {
+	return MRs{
+		Left:    key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("←/h", "lane")),
+		Right:   key.NewBinding(key.WithKeys("right", "l"), key.WithHelp("→/l", "lane")),
+		Up:      key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "card")),
+		Down:    key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "card")),
+		First:   key.NewBinding(key.WithKeys("g"), key.WithHelp("g/G", "first/last")),
+		Last:    key.NewBinding(key.WithKeys("G")),
+		Open:    key.NewBinding(key.WithKeys("o", "enter"), key.WithHelp("o", "open in browser")),
+		New:     key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new mission on MR")),
+		Close:   key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close MR")),
+		Draft:   key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "mark draft")),
+		Add:     key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add GitLab")),
+		Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh now")),
+		Stats:   key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "refresh stats")),
+	}
+}
+
+// ShortHelp implements help.KeyMap.
+func (m MRs) ShortHelp() []key.Binding {
+	return []key.Binding{m.Left, m.Down, m.Open, m.New, m.Close, m.Draft, m.Refresh}
+}
+
+// FullHelp implements help.KeyMap.
+func (m MRs) FullHelp() [][]key.Binding {
+	return [][]key.Binding{
+		{m.Left, m.Right, m.Up, m.Down, m.First},
+		{m.Open, m.New, m.Close, m.Draft},
+		{m.Add, m.Refresh, m.Stats},
+	}
+}
+
 // Form bindings, available inside a dialog.
 type Form struct {
 	Next    key.Binding
@@ -257,18 +309,19 @@ func All() []key.Binding {
 	global := NewGlobal()
 	board := NewBoard()
 	operations := NewOperations()
+	mrs := NewMRs()
 	form := NewForm()
 
 	var out []key.Binding
 
-	for _, group := range [][][]key.Binding{global.FullHelp(), board.FullHelp(), operations.FullHelp(), form.FullHelp()} {
+	for _, group := range [][][]key.Binding{global.FullHelp(), board.FullHelp(), operations.FullHelp(), mrs.FullHelp(), form.FullHelp()} {
 		for _, row := range group {
 			out = append(out, row...)
 		}
 	}
 
 	// Bindings absent from the help groups still count as bindings.
-	out = append(out, global.PrevTab, board.MoveRight, board.ReorderDn, board.Last, board.Clear, form.Newline)
+	out = append(out, global.PrevTab, board.MoveRight, board.ReorderDn, board.Last, board.Clear, mrs.Last, form.Newline)
 
 	return out
 }

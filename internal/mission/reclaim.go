@@ -36,6 +36,9 @@ type RepoDisposition struct {
 	Pushed bool `json:"pushed"`
 	// Reason explains an unavailable repo.
 	Reason string `json:"reason,omitempty"`
+	// Adopted reports a branch the mission checked out rather than created,
+	// which is never deleted.
+	Adopted bool `json:"adopted,omitempty"`
 }
 
 // Plan is what deleting a mission would do.

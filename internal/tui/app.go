@@ -41,6 +41,7 @@ type tab int
 const (
 	tabBoard tab = iota
 	tabOperations
+	tabMRs
 	tabCount
 )
 
@@ -67,6 +68,17 @@ type Options struct {
 	Models map[mission.Tool]mission.ModelSet
 	// Horizontal starts the board with lanes drawn as rows rather than columns.
 	Horizontal bool
+	// SaveGitLabInstance adds or replaces a GitLab instance in the config file
+	// and restarts the daemon. Nil disables adding instances from the board.
+	SaveGitLabInstance func(context.Context, GitLabInstance) error
+}
+
+// GitLabInstance is an instance as the add-instance form collects it.
+type GitLabInstance struct {
+	Name     string
+	URL      string
+	Refresh  time.Duration
+	TokenEnv string
 }
 
 // ReviewDefaults name the agent a review is offered with. Every field is
@@ -95,6 +107,7 @@ type App struct {
 
 	board      *Board
 	operations *Operations
+	mrs        *MRBoard
 	active     tab
 
 	modal modal
@@ -147,6 +160,7 @@ func New(c *api.Client, opts Options) *App {
 		opts:        opts.withDefaults(),
 		board:       board,
 		operations:  NewOperations(),
+		mrs:         NewMRBoard(),
 		events:      make(chan tea.Msg, 64),
 		lastEvent:   time.Now(),
 		reconnectIn: 500 * time.Millisecond,
@@ -158,6 +172,7 @@ func (a *App) Init() tea.Cmd {
 	return tea.Batch(
 		a.fetchSnapshot(),
 		a.fetchModels(),
+		a.fetchGitLab(),
 		a.startStream(),
 		a.listen(),
 		tea.Tick(tickInterval, func(time.Time) tea.Msg { return tickMsg{} }),
@@ -259,6 +274,7 @@ func (a *App) resize(msg tea.WindowSizeMsg) {
 
 	a.board.SetSize(msg.Width, inner)
 	a.operations.SetSize(msg.Width, inner)
+	a.mrs.SetSize(msg.Width, inner)
 }
 
 // handleKey routes a keypress: modals first, then globals, then the active view.
@@ -276,11 +292,14 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return cmd
 	}
 
-	if a.active == tabBoard {
+	switch a.active {
+	case tabBoard:
 		return a.board.Update(msg)
+	case tabMRs:
+		return a.mrs.Update(msg)
+	default:
+		return a.operations.Update(msg)
 	}
-
-	return a.operations.Update(msg)
 }
 
 // handleMouse routes mouse events to tabs, modals, and the active view.
@@ -297,26 +316,20 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 
-	// Header click switches tabs.
+	// Header click switches tabs. Each tab is its title plus one column of
+	// padding either side, separated by a space, after the "q " prefix.
 	if msg.Y == 0 && msg.Action == tea.MouseActionPress && msg.Button == tea.MouseButtonLeft {
-		prefixWidth := 2 // "q "
-		tab0Width := len(a.board.Title()) + 2
-		tab1Width := len(a.operations.Title()) + 2
-		tab0Start := prefixWidth
-		tab0End := tab0Start + tab0Width
-		tab1Start := tab0End + 1
-		tab1End := tab1Start + tab1Width
+		start := 2
 
-		if msg.X >= tab0Start && msg.X < tab0End {
-			a.active = tabBoard
+		for i, title := range a.tabTitles() {
+			end := start + lipgloss.Width(title) + 2
+			if msg.X >= start && msg.X < end {
+				a.active = tab(i)
 
-			return nil
-		}
+				return nil
+			}
 
-		if msg.X >= tab1Start && msg.X < tab1End {
-			a.active = tabOperations
-
-			return nil
+			start = end + 1
 		}
 	}
 
@@ -329,11 +342,14 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 		bodyX := msg.X
 		bodyY := msg.Y - 2
 
-		if a.active == tabBoard {
+		switch a.active {
+		case tabBoard:
 			return a.board.HandleMouse(msg, bodyX, bodyY)
+		case tabMRs:
+			return a.mrs.HandleMouse(msg, bodyX, bodyY)
+		default:
+			return a.operations.HandleMouse(msg, bodyX, bodyY)
 		}
-
-		return a.operations.HandleMouse(msg, bodyX, bodyY)
 	}
 
 	return nil
@@ -367,7 +383,15 @@ func (a *App) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		a.active = tabOperations
 
 		return nil, true
+	case key.Matches(msg, a.keys.MRs):
+		a.active = tabMRs
+
+		return nil, true
 	case key.Matches(msg, a.keys.Refresh):
+		if a.active == tabMRs {
+			return tea.Batch(a.fetchSnapshot(), a.refreshGitLab()), true
+		}
+
 		return a.fetchSnapshot(), true
 	}
 
@@ -509,9 +533,13 @@ func (a *App) View() string {
 	}
 
 	var body string
-	if a.active == tabOperations {
+
+	switch a.active {
+	case tabOperations:
 		body = a.operations.View()
-	} else {
+	case tabMRs:
+		body = a.mrs.View()
+	default:
 		body = a.board.View()
 	}
 
@@ -524,7 +552,7 @@ func (a *App) View() string {
 func (a *App) header() string {
 	tabs := make([]string, 0, int(tabCount))
 
-	for i, name := range []string{a.board.Title(), a.operations.Title()} {
+	for i, name := range a.tabTitles() {
 		style := styles.TabInactive
 		if tab(i) == a.active {
 			style = styles.TabActive
@@ -662,9 +690,12 @@ func (a *App) downFor() string {
 func (a *App) footer() string {
 	var bindings []key.Binding
 
-	if a.active == tabBoard {
+	switch a.active {
+	case tabBoard:
 		bindings = a.board.Help()
-	} else {
+	case tabMRs:
+		bindings = a.mrs.Help()
+	default:
 		bindings = a.operations.Help()
 	}
 
@@ -693,6 +724,7 @@ func (a *App) helpBody() string {
 		{"global", keys.NewGlobal().FullHelp()},
 		{"board", a.board.FullHelp()},
 		{"operations", keys.NewOperations().FullHelp()},
+		{"merge requests", keys.NewMRs().FullHelp()},
 		{"forms", keys.NewForm().FullHelp()},
 	}
 
@@ -729,6 +761,11 @@ func (a *App) helpBody() string {
 	)
 
 	return strings.Join(rows, "\n")
+}
+
+// tabTitles lists the tab labels in tab order.
+func (a *App) tabTitles() []string {
+	return []string{a.board.Title(), a.operations.Title(), a.mrs.Title()}
 }
 
 // currentOperationID returns the operation to preselect in a new-mission form.

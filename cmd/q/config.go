@@ -72,6 +72,7 @@ type fileConfig struct {
 	Queue        *queueConfig        `json:"queue,omitempty"`
 	Review       *reviewConfig       `json:"review,omitempty"`
 	Remote       *remoteConfig       `json:"remote,omitempty"`
+	GitLab       *gitlabConfig       `json:"gitlab,omitempty"`
 	// Tools maps a tool name to an absolute path, e.g. {"tmux": "/usr/bin/tmux"}.
 	Tools    map[string]string `json:"tools,omitempty"`
 	LogLevel string            `json:"logLevel,omitempty"`
@@ -376,6 +377,7 @@ func applyFile(out *settings, file fileConfig) {
 	}
 
 	applyRemote(out, file.Remote)
+	applyGitLab(out, file.GitLab)
 
 	for name, path := range file.Tools {
 		out.Tools[name] = path
@@ -699,6 +701,7 @@ func writeSampleConfig(w io.Writer, s settings) error {
 			TakeoverAfter: refreshString(s.Remote.TakeoverAfter),
 			Witness:       witnessFile(s.Remote.Witness),
 		},
+		GitLab:   gitlabFile(s.GitLab.Instances),
 		Tools:    s.Tools,
 		LogLevel: s.LogLevel,
 	}

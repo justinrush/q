@@ -201,6 +201,11 @@ func (s *Server) routes() http.Handler {
 
 	mux.HandleFunc("GET /v1/branches", s.handleBranches)
 
+	mux.HandleFunc("GET /v1/gitlab", s.handleGitLab)
+	mux.HandleFunc("POST /v1/gitlab/refresh", s.handleGitLabRefresh)
+	mux.HandleFunc("POST /v1/gitlab/close", s.handleGitLabClose)
+	mux.HandleFunc("POST /v1/gitlab/draft", s.handleGitLabDraft)
+
 	mux.HandleFunc("GET /v1/models", s.handleModels)
 	mux.HandleFunc("POST /v1/models/refresh", s.handleRefreshModels)
 

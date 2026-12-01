@@ -417,3 +417,98 @@ func TestChildReclaimPreservesParentWorktree(t *testing.T) {
 		t.Fatalf("child directory remains: %v", err)
 	}
 }
+
+// A merge request's source branch is checked out as itself, not copied onto a
+// new mission branch, so pushing the worktree updates the merge request.
+func TestProvisionChecksOutAnExistingRemoteBranch(t *testing.T) {
+	provisioner, fake, _ := newTestProvisioner(t)
+	operation := provisionOperation("/dev/weave")
+
+	ms := provisionMission()
+	ms.CheckoutBranches = map[string]string{"weave": "feat/mr"}
+
+	seedRepo(fake, "/dev/weave", "/dev/weave/.git")
+	fake.Expect(provisionGitBin+" -C /dev/weave/.git rev-parse refs/remotes/origin/feat/mr", "mrsha1234567")
+	fake.ExpectExit(provisionGitBin+" -C /dev/weave/.git show-ref --verify --quiet refs/heads/feat/mr", 1, "")
+
+	provisioned, err := provisioner.Prepare(t.Context(), operation, &ms)
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+
+	work := provisioned.Work["weave"]
+	if work.Branch != "feat/mr" || !work.Adopted || !work.Created || work.BaseSHA != "mrsha1234567" {
+		t.Fatalf("work = %+v", work)
+	}
+
+	wantAdd := "worktree add --track -b feat/mr " + filepath.Join(ms.MissionDir, "weave") + " origin/feat/mr"
+	if !strings.Contains(fake.Transcript(), wantAdd) {
+		t.Fatalf("wanted\n%s\ngot\n%s", wantAdd, fake.Transcript())
+	}
+}
+
+// A local copy that is merely behind is fast-forwarded before it is checked out.
+func TestProvisionFastForwardsAStaleLocalBranch(t *testing.T) {
+	provisioner, fake, _ := newTestProvisioner(t)
+	operation := provisionOperation("/dev/weave")
+
+	ms := provisionMission()
+	ms.CheckoutBranches = map[string]string{"weave": "feat/mr"}
+
+	seedRepo(fake, "/dev/weave", "/dev/weave/.git")
+	fake.Expect(provisionGitBin+" -C /dev/weave/.git rev-parse refs/remotes/origin/feat/mr", "newsha")
+	fake.Expect(provisionGitBin+" -C /dev/weave/.git show-ref --verify --quiet refs/heads/feat/mr", "")
+	fake.Expect(provisionGitBin+" -C /dev/weave/.git rev-parse refs/heads/feat/mr", "oldsha")
+
+	if _, err := provisioner.Prepare(t.Context(), operation, &ms); err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+
+	transcript := fake.Transcript()
+	for _, want := range []string{
+		"merge-base --is-ancestor oldsha newsha",
+		"branch -f feat/mr newsha",
+		"worktree add " + filepath.Join(ms.MissionDir, "weave") + " feat/mr",
+	} {
+		if !strings.Contains(transcript, want) {
+			t.Errorf("missing %q in\n%s", want, transcript)
+		}
+	}
+}
+
+// Deleting a mission never deletes a branch it adopted, even a clean one that
+// would otherwise be discarded.
+func TestReclaimKeepsAdoptedBranch(t *testing.T) {
+	provisioner, fake, dirs := newTestProvisioner(t)
+	operation := provisionOperation("/dev/weave")
+
+	ms := provisionMission()
+	ms.MissionDir = dirs.MissionDir("adopted")
+	worktree := filepath.Join(ms.MissionDir, "weave")
+	ms.CheckoutBranches = map[string]string{"weave": "feat/mr"}
+	ms.Work = map[string]mission.RepoWork{"weave": {
+		RepoName: "weave", WorktreePath: worktree, Branch: "feat/mr", BaseSHA: "mrsha", Created: true, Adopted: true,
+	}}
+
+	if err := os.MkdirAll(worktree, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	seedRepo(fake, "/dev/weave", "/dev/weave/.git")
+	fake.Expect(provisionGitBin+" -C "+worktree+" rev-list --count mrsha..HEAD", "0")
+
+	report, err := provisioner.Reclaim(t.Context(), operation, ms, false)
+	if err != nil {
+		t.Fatalf("Reclaim: %v", err)
+	}
+
+	if !slices.Contains(report.KeptBranches, "feat/mr") || len(report.DeletedBranches) != 0 {
+		t.Fatalf("report = %+v", report)
+	}
+
+	for _, line := range fake.Argv() {
+		if strings.Contains(line, "branch -d") || strings.Contains(line, "branch -D") {
+			t.Fatalf("deleted the adopted branch: %q", line)
+		}
+	}
+}

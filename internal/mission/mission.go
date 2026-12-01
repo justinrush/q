@@ -118,6 +118,10 @@ type Mission struct {
 	// An absent or empty entry means the repo's default branch, so a mission that
 	// never touched it provisions exactly as it did before this existed.
 	BaseBranches map[string]string `json:"baseBranches,omitempty" q:"spec"`
+	// CheckoutBranches names, per repo, an existing branch the worktree checks
+	// out instead of cutting a new mission branch, e.g. a merge request's source
+	// branch. q never deletes such a branch: it was there before the mission.
+	CheckoutBranches map[string]string `json:"checkoutBranches,omitempty" q:"spec"`
 	// Queued asks q to start this mission on its own once a slot is free, rather
 	// than waiting for a human to move it to active.
 	//
@@ -288,7 +292,10 @@ type RepoWork struct {
 	// has been opened.
 	DebriefPaneID string `json:"debriefPaneId,omitempty" q:"local"`
 	Created       bool   `json:"created" q:"local"`
-	Error         string `json:"error,omitempty" q:"local"`
+	// Adopted marks a worktree on a branch that existed before the mission
+	// (see Mission.CheckoutBranches). Its branch is never deleted.
+	Adopted bool   `json:"adopted,omitempty" q:"local"`
+	Error   string `json:"error,omitempty" q:"local"`
 	// SyncBase is the last snapshot of this worktree that both paired hosts
 	// agreed on. It is the merge base when both sides have since changed, and
 	// what tells "the peer moved on" apart from "I did".
@@ -500,6 +507,12 @@ func (t Mission) BaseBranch(repoName, defaultBranch string) string {
 	}
 
 	return defaultBranch
+}
+
+// CheckoutBranch returns the existing branch repoName's worktree should check
+// out, or "" when the mission cuts its own.
+func (t Mission) CheckoutBranch(repoName string) string {
+	return strings.TrimSpace(t.CheckoutBranches[repoName])
 }
 
 // Worktrees returns the mission's per-repo work, sorted by repo name.

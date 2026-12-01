@@ -76,6 +76,9 @@ type Service struct {
 	brancher Brancher
 	branches *branchCache
 
+	// gitlab is the MR board, nil when no GitLab instance is configured.
+	gitlab *mrBoard
+
 	// maxConcurrent is how many queued missions this host runs at once.
 	maxConcurrent int
 
@@ -503,23 +506,24 @@ func resolveCreate(snap *mission.Snapshot, req api.CreateMissionRequest) (missio
 	name := strings.TrimSpace(req.Name)
 
 	return mission.Mission{
-		OperationID:     req.OperationID,
-		Name:            name,
-		Slug:            mission.Slug(name),
-		Tool:            tool,
-		Prompt:          req.Prompt,
-		PlanMode:        req.PlanMode,
-		Model:           req.Model,
-		Effort:          req.Effort,
-		PlanTool:        req.PlanTool,
-		PlanModel:       req.PlanModel,
-		PlanEffort:      req.PlanEffort,
-		ExtraRepos:      normalizeRepos(req.ExtraRepos),
-		BaseBranches:    normalizeBaseBranches(req.BaseBranches),
-		ReviewOf:        req.ReviewOf,
-		ParentMissionID: req.ParentMissionID,
-		Queued:          req.Queued,
-		Pin:             pin,
+		OperationID:      req.OperationID,
+		Name:             name,
+		Slug:             mission.Slug(name),
+		Tool:             tool,
+		Prompt:           req.Prompt,
+		PlanMode:         req.PlanMode,
+		Model:            req.Model,
+		Effort:           req.Effort,
+		PlanTool:         req.PlanTool,
+		PlanModel:        req.PlanModel,
+		PlanEffort:       req.PlanEffort,
+		ExtraRepos:       normalizeRepos(req.ExtraRepos),
+		BaseBranches:     normalizeBaseBranches(req.BaseBranches),
+		CheckoutBranches: normalizeBaseBranches(req.CheckoutBranches),
+		ReviewOf:         req.ReviewOf,
+		ParentMissionID:  req.ParentMissionID,
+		Queued:           req.Queued,
+		Pin:              pin,
 	}, nil
 }
 
@@ -550,6 +554,7 @@ func resolveReview(snap *mission.Snapshot, req *api.CreateMissionRequest) error 
 	req.OperationID = source.OperationID
 	req.ExtraRepos = nil
 	req.BaseBranches = nil
+	req.CheckoutBranches = nil
 
 	if strings.TrimSpace(req.Name) == "" {
 		req.Name = "Review " + source.Name
