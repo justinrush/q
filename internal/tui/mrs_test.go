@@ -12,12 +12,16 @@ import (
 	"github.com/justinrush/q/internal/mission"
 )
 
+// testMRTime is when every test MR last changed, so the newest-first sort
+// leaves them in the order a test lists them.
+var testMRTime = time.Now().Add(-time.Hour)
+
 func testMR(iid int, lane gitlab.Lane, title string) gitlab.MR {
 	return gitlab.MR{
 		Instance: "work", Project: "g/proj", IID: iid, Title: title, Lane: lane,
 		Author: "me", SourceBranch: "feat/" + title, TargetBranch: "main",
 		WebURL: "https://gl/g/proj/-/merge_requests/1", SSHURL: "git@gl.example.com:g/proj.git",
-		LocalPath: "/src/proj", UpdatedAt: time.Now().Add(-time.Hour),
+		LocalPath: "/src/proj", UpdatedAt: testMRTime,
 	}
 }
 
@@ -276,5 +280,117 @@ func TestMRTabIsReachable(t *testing.T) {
 
 	if a.active != tabMRs {
 		t.Fatalf("click at %d selected tab %d", x, a.active)
+	}
+}
+
+func TestMRBoardSortsLanesNewestFirst(t *testing.T) {
+	view := NewMRBoard()
+	view.SetSize(160, 40)
+
+	old := testMR(1, gitlab.LaneWaiting, "old")
+	old.UpdatedAt = time.Now().Add(-48 * time.Hour)
+	fresh := testMR(2, gitlab.LaneWaiting, "fresh")
+	fresh.UpdatedAt = time.Now().Add(-time.Minute)
+	mid := testMR(3, gitlab.LaneWaiting, "mid")
+	mid.UpdatedAt = time.Now().Add(-3 * time.Hour)
+
+	view.SetState(testGitLabState(old, fresh, mid))
+
+	var got []string
+	for _, mr := range view.lanes[1] {
+		got = append(got, mr.Title)
+	}
+
+	if strings.Join(got, ",") != "fresh,mid,old" {
+		t.Fatalf("lane order = %v", got)
+	}
+}
+
+func TestMRBoardFiltersByProject(t *testing.T) {
+	view := NewMRBoard()
+	view.SetSize(160, 40)
+
+	a := testMR(1, gitlab.LaneWaiting, "in a")
+	b := testMR(2, gitlab.LaneWaiting, "in b")
+	b.Project = "g/other"
+
+	view.SetState(testGitLabState(a, b))
+
+	names, counts := view.Projects()
+	if strings.Join(names, ",") != "g/other,g/proj" || counts["g/proj"] != 1 {
+		t.Fatalf("Projects = %v %v", names, counts)
+	}
+
+	if cmd := view.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("/")}); cmd == nil {
+		t.Fatal("/ emitted nothing")
+	} else if _, ok := cmd().(mrFilterPromptMsg); !ok {
+		t.Fatalf("/ emitted %T", cmd())
+	}
+
+	view.SetFilter("g/other")
+
+	if out := view.View(); strings.Contains(out, "in a") || !strings.Contains(out, "in b") {
+		t.Fatalf("filtered view:\n%s", out)
+	}
+
+	if view.FilterLabel() != "filter: g/other" {
+		t.Fatalf("FilterLabel = %q", view.FilterLabel())
+	}
+
+	view.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	if out := view.View(); !strings.Contains(out, "in a") || view.FilterLabel() != "" {
+		t.Fatalf("esc did not clear the filter:\n%s", out)
+	}
+}
+
+func TestMRBoardColorsReposApart(t *testing.T) {
+	view := NewMRBoard()
+
+	mrs := make([]gitlab.MR, 0, 6)
+	for i := range 6 {
+		mr := testMR(i+1, gitlab.LaneWaiting, fmt.Sprint(i))
+		mr.Project = fmt.Sprintf("g/repo%d", i)
+		mrs = append(mrs, mr)
+	}
+
+	view.SetState(testGitLabState(mrs...))
+
+	seen := map[int]string{}
+	for _, mr := range mrs {
+		c := view.ProjectColor(mr.Project)
+		if other, ok := seen[c]; ok {
+			t.Fatalf("%s and %s share color %d", mr.Project, other, c)
+		}
+
+		seen[c] = mr.Project
+	}
+
+	before := view.ProjectColor("g/repo3")
+	view.SetState(testGitLabState(mrs[3:]...))
+
+	if view.ProjectColor("g/repo3") != before {
+		t.Fatal("a repo changed color between refreshes")
+	}
+}
+
+func TestMRBoardDoubleClickOpens(t *testing.T) {
+	view := NewMRBoard()
+	view.SetSize(160, 40)
+	view.SetState(testGitLabState(testMR(1, gitlab.LaneDraft, "drafty")))
+
+	click := tea.MouseMsg{Button: tea.MouseButtonLeft, Action: tea.MouseActionPress}
+
+	if cmd := view.HandleMouse(click, 2, 3); cmd != nil {
+		t.Fatal("a single click should only select")
+	}
+
+	cmd := view.HandleMouse(click, 2, 3)
+	if cmd == nil {
+		t.Fatal("double click emitted nothing")
+	}
+
+	if msg, ok := cmd().(openMRMsg); !ok || msg.MR.IID != 1 {
+		t.Fatalf("double click emitted %#v", cmd())
 	}
 }

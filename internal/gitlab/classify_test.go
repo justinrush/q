@@ -103,6 +103,21 @@ func TestClassify(t *testing.T) {
 			mr: MR{Author: "alice", ReviewStateKnown: true, Reviewers: []Reviewer{{Username: me, State: ReviewApproved}}},
 		},
 		{
+			name: "approved stays pqa done when the author replies", listed: true, want: LanePQADone,
+			mr: MR{
+				Author: "alice", ReviewStateKnown: true,
+				Reviewers:   []Reviewer{{Username: me, State: ReviewApproved, Approved: true}},
+				Discussions: []Discussion{thread(false, me, "alice")},
+			},
+		},
+		{
+			name: "fallback: approved with an open thread is pqa done", listed: true, want: LanePQADone,
+			mr: MR{
+				Author: "alice", Reviewers: []Reviewer{{Username: me}}, ApprovedBy: []string{me},
+				Discussions: []Discussion{thread(false, me, "alice")},
+			},
+		},
+		{
 			name: "fallback: untouched is pqa waiting", listed: true, want: LanePQAWaiting,
 			mr: MR{Author: "alice", Reviewers: []Reviewer{{Username: me}}},
 		},

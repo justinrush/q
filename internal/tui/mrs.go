@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"hash/fnv"
+	"sort"
 	"strings"
 	"time"
 
@@ -39,17 +41,30 @@ type MRBoard struct {
 	// loaded is set once any state has arrived, so an empty board can tell
 	// "nothing configured" from "not heard yet".
 	loaded bool
+
+	// filter limits the board to one project, empty for all.
+	filter string
+	// colors is each project's stripe color. An entry is kept once given so a
+	// repo never changes color while the board is open.
+	colors map[string]int
+
+	lastClickTime time.Time
+	lastClickLane int
+	lastClickIdx  int
 }
 
 // The messages the MR board emits.
 type (
-	openMRMsg        struct{ MR gitlab.MR }
-	mrMissionMsg     struct{ MR gitlab.MR }
-	closeMRMsg       struct{ MR gitlab.MR }
-	draftMRMsg       struct{ MR gitlab.MR }
-	addGitLabMsg     struct{}
-	refreshGitLabMsg struct{}
-	gitlabStatsMsg   struct{}
+	openMRMsg         struct{ MR gitlab.MR }
+	mrMissionMsg      struct{ MR gitlab.MR }
+	closeMRMsg        struct{ MR gitlab.MR }
+	draftMRMsg        struct{ MR gitlab.MR }
+	addGitLabMsg      struct{}
+	refreshGitLabMsg  struct{}
+	gitlabStatsMsg    struct{}
+	mrFilterPromptMsg struct{}
+	// setMRFilterMsg limits the MR board to one project, or clears the filter.
+	setMRFilterMsg struct{ Project string }
 	// gitlabStateMsg carries a fetched or pushed MR board.
 	gitlabStateMsg struct{ State api.GitLabState }
 )
@@ -57,10 +72,13 @@ type (
 // NewMRBoard returns an empty MR board.
 func NewMRBoard() *MRBoard {
 	return &MRBoard{
-		keys:   keys.NewMRs(),
-		lanes:  make([][]gitlab.MR, len(gitlab.Lanes)),
-		cursor: make([]int, len(gitlab.Lanes)),
-		scroll: make([]int, len(gitlab.Lanes)),
+		keys:          keys.NewMRs(),
+		lanes:         make([][]gitlab.MR, len(gitlab.Lanes)),
+		cursor:        make([]int, len(gitlab.Lanes)),
+		scroll:        make([]int, len(gitlab.Lanes)),
+		colors:        map[string]int{},
+		lastClickLane: -1,
+		lastClickIdx:  -1,
 	}
 }
 
@@ -84,6 +102,8 @@ var mrActions = map[string]func(*MRBoard) tea.Cmd{
 	"a":         func(*MRBoard) tea.Cmd { return emit(addGitLabMsg{}) },
 	"r":         func(*MRBoard) tea.Cmd { return emit(refreshGitLabMsg{}) },
 	"i":         func(*MRBoard) tea.Cmd { return emit(gitlabStatsMsg{}) },
+	"/":         func(*MRBoard) tea.Cmd { return emit(mrFilterPromptMsg{}) },
+	keyEsc:      (*MRBoard).clearFilter,
 }
 
 // Title is the tab label.
@@ -109,7 +129,103 @@ func (m *MRBoard) State() api.GitLabState { return m.state }
 func (m *MRBoard) SetState(state api.GitLabState) {
 	m.state = state
 	m.loaded = true
+	m.assignColors()
+	m.rebuild()
+}
 
+// SetFilter limits the board to one project; "" shows every project.
+func (m *MRBoard) SetFilter(project string) {
+	m.filter = project
+	m.rebuild()
+}
+
+func (m *MRBoard) clearFilter() tea.Cmd {
+	if m.filter != "" {
+		m.SetFilter("")
+	}
+
+	return nil
+}
+
+// FilterLabel describes the active project filter, empty when none is set.
+func (m *MRBoard) FilterLabel() string {
+	if m.filter == "" {
+		return ""
+	}
+
+	return "filter: " + m.filter
+}
+
+// Projects lists the projects with an MR on the board, sorted, with how many
+// MRs each has.
+func (m *MRBoard) Projects() ([]string, map[string]int) {
+	counts := map[string]int{}
+
+	for _, mr := range m.state.MRs {
+		counts[mr.Project]++
+	}
+
+	names := make([]string, 0, len(counts))
+	for name := range counts {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	return names, counts
+}
+
+// ProjectColor is the stripe color of a project.
+func (m *MRBoard) ProjectColor(project string) int {
+	if idx, ok := m.colors[project]; ok {
+		return idx
+	}
+
+	return projectHash(project)
+}
+
+// assignColors gives every project on the board a color. A project's hash
+// picks its color so it usually keeps it across restarts; when that color is
+// taken and a free one remains, the next free one is used instead, so a few
+// repos never share a stripe.
+func (m *MRBoard) assignColors() {
+	names, _ := m.Projects()
+	used := map[int]bool{}
+
+	for _, idx := range m.colors {
+		used[idx] = true
+	}
+
+	n := len(styles.Palette)
+
+	for _, name := range names {
+		if _, ok := m.colors[name]; ok {
+			continue
+		}
+
+		idx := projectHash(name)
+		for probe := 0; probe < n && used[idx]; probe++ {
+			idx = (idx + 1) % n
+		}
+
+		m.colors[name] = idx
+		used[idx] = true
+	}
+}
+
+func projectHash(project string) int {
+	if len(styles.Palette) == 0 {
+		return 0
+	}
+
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(project))
+
+	return int(h.Sum32()) % len(styles.Palette)
+}
+
+// rebuild sorts the state's MRs into lanes, newest change first.
+func (m *MRBoard) rebuild() {
 	for i := range m.lanes {
 		m.lanes[i] = m.lanes[i][:0]
 	}
@@ -119,10 +235,20 @@ func (m *MRBoard) SetState(state api.GitLabState) {
 		index[lane] = i
 	}
 
-	for _, mr := range state.MRs {
+	for _, mr := range m.state.MRs {
+		if m.filter != "" && mr.Project != m.filter {
+			continue
+		}
+
 		if i, ok := index[mr.Lane]; ok {
 			m.lanes[i] = append(m.lanes[i], mr)
 		}
+	}
+
+	for _, lane := range m.lanes {
+		sort.SliceStable(lane, func(i, j int) bool {
+			return lane[i].UpdatedAt.After(lane[j].UpdatedAt)
+		})
 	}
 
 	if m.selected != "" {
@@ -195,7 +321,24 @@ func (m *MRBoard) HandleMouse(msg tea.MouseMsg, x, y int) tea.Cmd {
 		m.lane = lane
 		m.cursor[lane] = idx
 		m.remember()
+
+		return m.registerClick(lane, idx)
 	}
+
+	return nil
+}
+
+// registerClick records a card click and opens the MR on a double-click.
+func (m *MRBoard) registerClick(lane, idx int) tea.Cmd {
+	now := time.Now()
+	if !m.lastClickTime.IsZero() && now.Sub(m.lastClickTime) < 400*time.Millisecond &&
+		m.lastClickLane == lane && m.lastClickIdx == idx {
+		m.lastClickTime, m.lastClickLane, m.lastClickIdx = time.Time{}, -1, -1
+
+		return m.open()
+	}
+
+	m.lastClickTime, m.lastClickLane, m.lastClickIdx = now, lane, idx
 
 	return nil
 }
@@ -406,17 +549,6 @@ func (m *MRBoard) renderCards(lane, width int) string {
 	return strings.Join(out, "\n")
 }
 
-// instanceColor gives each instance a stable stripe color.
-func (m *MRBoard) instanceColor(name string) int {
-	for i, inst := range m.state.Instances {
-		if inst.Name == name {
-			return i
-		}
-	}
-
-	return 0
-}
-
 // user is who the instance's token belongs to.
 func (m *MRBoard) user(instance string) string {
 	for _, inst := range m.state.Instances {
@@ -454,7 +586,7 @@ func (m *MRBoard) renderCard(mr gitlab.MR, width int, selected bool) string {
 
 	return lipgloss.JoinVertical(lipgloss.Left,
 		style.Width(frame).Render(body),
-		styles.Stripe(m.instanceColor(mr.Instance), width, mr.Instance+" · "+mr.SourceBranch))
+		styles.Stripe(m.ProjectColor(mr.Project), width, mr.Instance+" · "+mr.SourceBranch))
 }
 
 // peopleLine shows who the MR is waiting on: the reviewers on my own MRs, the
