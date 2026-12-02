@@ -28,6 +28,7 @@ func TestNoKeyIsBoundTwiceWithinAView(t *testing.T) {
 		"global":     NewGlobal().FullHelp(),
 		"board":      NewBoard().FullHelp(),
 		"operations": NewOperations().FullHelp(),
+		"templates":  NewTemplates().FullHelp(),
 		"form":       NewForm().FullHelp(),
 	}
 
@@ -55,6 +56,7 @@ func TestHelpGroupsDescribeTheirBindings(t *testing.T) {
 		"global":     NewGlobal().FullHelp(),
 		"board":      NewBoard().FullHelp(),
 		"operations": NewOperations().FullHelp(),
+		"templates":  NewTemplates().FullHelp(),
 		"form":       NewForm().FullHelp(),
 	}
 

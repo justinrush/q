@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -23,6 +24,13 @@ type (
 	mrOperationPickedMsg struct {
 		MR          gitlab.MR
 		OperationID mission.OperationID
+	}
+	// mrTemplatePickedMsg carries the prompt template chosen for a mission on
+	// an MR. Template is blankTemplateKey for an empty prompt.
+	mrTemplatePickedMsg struct {
+		MR          gitlab.MR
+		OperationID mission.OperationID
+		Template    string
 	}
 	// mrActionDoneMsg reports a finished MR action and the board after it.
 	mrActionDoneMsg struct {
@@ -49,7 +57,11 @@ func (a *App) handleMRIntent(msg tea.Msg) (tea.Cmd, bool) {
 	case mrMissionMsg:
 		return a.pickOperationForMR(m.MR), true
 	case mrOperationPickedMsg:
-		return a.showMRMissionForm(m.MR, m.OperationID), true
+		a.pickTemplateForMR(m.MR, m.OperationID)
+
+		return nil, true
+	case mrTemplatePickedMsg:
+		return a.showMRMissionForm(m.MR, m.OperationID, a.templatePrompt(m.Template, m.MR)), true
 	case closeMRMsg:
 		a.modal = newConfirm("Close merge request",
 			fmt.Sprintf("Are you sure you want to close %q?\n\n%s", m.MR.Title, styles.CardDetail.Render(m.MR.Ref())),
@@ -225,14 +237,51 @@ func reposLabel(op mission.Operation) string {
 	return strings.Join(names, ", ")
 }
 
+// pickTemplateForMR asks which prompt template a mission on the MR starts
+// from. Blank is always first, so a board with no templates still asks, and
+// says where to define them.
+func (a *App) pickTemplateForMR(mr gitlab.MR, id mission.OperationID) {
+	items := make([]listItem, 0, len(a.opts.Templates)+1)
+	items = append(items, listItem{Key: blankTemplateKey, Label: "blank", Detail: "start with an empty prompt"})
+
+	for _, tmpl := range a.opts.Templates {
+		items = append(items, listItem{Key: tmpl.Name, Label: tmpl.Name, Detail: firstLine(tmpl.Prompt)})
+	}
+
+	hint := "define templates on the Templates tab (P)"
+	if len(a.opts.Templates) > 0 {
+		hint = "the prompt starts from this template"
+	}
+
+	a.modal = newList("Prompt for "+mr.Ref(), hint, items, func(key string) tea.Cmd {
+		return emit(mrTemplatePickedMsg{MR: mr, OperationID: id, Template: key})
+	})
+}
+
+// templatePrompt expands the named template for an MR. Blank, or a template
+// deleted while the picker was open, gives an empty prompt.
+func (a *App) templatePrompt(name string, mr gitlab.MR) string {
+	if name == blankTemplateKey {
+		return ""
+	}
+
+	for _, tmpl := range a.opts.Templates {
+		if tmpl.Name == name {
+			return expandTemplate(tmpl.Prompt, mr)
+		}
+	}
+
+	return ""
+}
+
 // showMRMissionForm opens the new-mission form prefilled for an MR.
-func (a *App) showMRMissionForm(mr gitlab.MR, id mission.OperationID) tea.Cmd {
+func (a *App) showMRMissionForm(mr gitlab.MR, id mission.OperationID, prompt string) tea.Cmd {
 	op, ok := a.snapshot.Operation(id)
 	if !ok {
 		return emit(toastMsg{text: "that operation no longer exists", err: true})
 	}
 
-	ms, note, err := missionForMR(mr, op, a.mrs.user(mr.Instance))
+	ms, note, err := missionForMR(mr, op, prompt)
 	if err != nil {
 		return emit(toastMsg{text: err.Error(), err: true})
 	}
@@ -252,7 +301,7 @@ func (a *App) showMRMissionForm(mr gitlab.MR, id mission.OperationID) tea.Cmd {
 // out the MR's source branch so pushing it updates the MR. An MR from a fork
 // cannot be checked out from origin, so its mission branches from the target
 // instead and note says so.
-func missionForMR(mr gitlab.MR, op mission.Operation, me string) (mission.Mission, string, error) {
+func missionForMR(mr gitlab.MR, op mission.Operation, prompt string) (mission.Mission, string, error) {
 	if mr.LocalPath == "" {
 		return mission.Mission{}, "", fmt.Errorf("no local checkout of %s under the configured repo roots", mr.Project)
 	}
@@ -266,8 +315,8 @@ func missionForMR(mr gitlab.MR, op mission.Operation, me string) (mission.Missio
 
 	ms := mission.Mission{
 		OperationID: op.ID,
-		Name:        fmt.Sprintf("!%d %s", mr.IID, mr.Title),
-		Prompt:      mrPrompt(mr, me),
+		Name:        mrMissionName(mr),
+		Prompt:      prompt,
 	}
 
 	name := ""
@@ -304,23 +353,10 @@ func missionForMR(mr gitlab.MR, op mission.Operation, me string) (mission.Missio
 	return ms, "", nil
 }
 
-// mrPrompt is the starting brief for a mission on an MR.
-func mrPrompt(mr gitlab.MR, me string) string {
-	var b strings.Builder
-
-	fmt.Fprintf(&b, "Merge request %s: %s\n%s\n", mr.Ref(), mr.Title, mr.WebURL)
-	fmt.Fprintf(&b, "Branch %s into %s.\n\n", mr.SourceBranch, mr.TargetBranch)
-
-	switch {
-	case mr.Author == me && mr.Lane == gitlab.LaneRespond:
-		b.WriteString("Read the unresolved review threads on this MR and address them.\n")
-	case mr.Author == me:
-		b.WriteString("Continue work on this MR.\n")
-	default:
-		b.WriteString("Review this MR.\n")
-	}
-
-	return b.String()
+// mrMissionName names a mission on an MR by its number and repository. The
+// MR's own title is left out: it often repeats the number already.
+func mrMissionName(mr gitlab.MR) string {
+	return fmt.Sprintf("!%d %s", mr.IID, path.Base(mr.Project))
 }
 
 // gitlabStatsBody renders every instance's refresh statistics.

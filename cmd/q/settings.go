@@ -31,6 +31,8 @@ type settings struct {
 	Review   reviewSettings
 	Remote   remoteSettings
 	GitLab   gitlabSettings
+	// Templates are the prompt templates the MR board offers, in order.
+	Templates []templateConfig
 	// Tools maps a tool name ("git", "tmux", "codex", …) to an absolute path,
 	// overriding both PATH lookup and the built-in fallbacks.
 	Tools    map[string]string

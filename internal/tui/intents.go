@@ -21,6 +21,10 @@ func (a *App) handleIntent(msg tea.Msg) tea.Cmd {
 		return cmd
 	}
 
+	if cmd, handled := a.handleTemplateIntent(msg); handled {
+		return cmd
+	}
+
 	if cmd, handled := a.handleMissionIntent(msg); handled {
 		return cmd
 	}

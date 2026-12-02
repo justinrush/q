@@ -18,6 +18,7 @@ type Global struct {
 	Board      key.Binding
 	Operations key.Binding
 	MRs        key.Binding
+	Templates  key.Binding
 	Refresh    key.Binding
 	Help       key.Binding
 	Features   key.Binding
@@ -32,6 +33,7 @@ func NewGlobal() Global {
 		Board:      key.NewBinding(key.WithKeys("B"), key.WithHelp("B", "board")),
 		Operations: key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "operations")),
 		MRs:        key.NewBinding(key.WithKeys("M"), key.WithHelp("M", "merge requests")),
+		Templates:  key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "prompt templates")),
 		Refresh:    key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "refresh")),
 		Features:   key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "features")),
 		Help:       key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
@@ -46,7 +48,7 @@ func (g Global) ShortHelp() []key.Binding {
 
 // FullHelp implements help.KeyMap.
 func (g Global) FullHelp() [][]key.Binding {
-	return [][]key.Binding{{g.NextTab, g.Board, g.Operations, g.MRs}, {g.Refresh, g.Features, g.Help, g.Quit}}
+	return [][]key.Binding{{g.NextTab, g.Board, g.Operations, g.MRs, g.Templates}, {g.Refresh, g.Features, g.Help, g.Quit}}
 }
 
 // Board bindings, available on the kanban view.
@@ -244,6 +246,36 @@ func (m MRs) FullHelp() [][]key.Binding {
 	}
 }
 
+// Templates bindings, available on the prompt template view.
+type Templates struct {
+	Up     key.Binding
+	Down   key.Binding
+	New    key.Binding
+	Edit   key.Binding
+	Delete key.Binding
+}
+
+// NewTemplates returns the template-view bindings.
+func NewTemplates() Templates {
+	return Templates{
+		Up:     key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+		Down:   key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+		New:    key.NewBinding(key.WithKeys("a", "n"), key.WithHelp("a", "add template")),
+		Edit:   key.NewBinding(key.WithKeys("e", "enter"), key.WithHelp("e", "edit")),
+		Delete: key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
+	}
+}
+
+// ShortHelp implements help.KeyMap.
+func (t Templates) ShortHelp() []key.Binding {
+	return []key.Binding{t.Down, t.New, t.Edit, t.Delete}
+}
+
+// FullHelp implements help.KeyMap.
+func (t Templates) FullHelp() [][]key.Binding {
+	return [][]key.Binding{{t.Up, t.Down}, {t.New, t.Edit, t.Delete}}
+}
+
 // Form bindings, available inside a dialog.
 type Form struct {
 	Next    key.Binding
@@ -315,11 +347,12 @@ func All() []key.Binding {
 	board := NewBoard()
 	operations := NewOperations()
 	mrs := NewMRs()
+	templates := NewTemplates()
 	form := NewForm()
 
 	var out []key.Binding
 
-	for _, group := range [][][]key.Binding{global.FullHelp(), board.FullHelp(), operations.FullHelp(), mrs.FullHelp(), form.FullHelp()} {
+	for _, group := range [][][]key.Binding{global.FullHelp(), board.FullHelp(), operations.FullHelp(), mrs.FullHelp(), templates.FullHelp(), form.FullHelp()} {
 		for _, row := range group {
 			out = append(out, row...)
 		}

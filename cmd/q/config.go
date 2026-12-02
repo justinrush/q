@@ -73,6 +73,8 @@ type fileConfig struct {
 	Review       *reviewConfig       `json:"review,omitempty"`
 	Remote       *remoteConfig       `json:"remote,omitempty"`
 	GitLab       *gitlabConfig       `json:"gitlab,omitempty"`
+	// Templates are the prompt templates offered for a mission on an MR.
+	Templates []templateConfig `json:"templates,omitempty"`
 	// Tools maps a tool name to an absolute path, e.g. {"tmux": "/usr/bin/tmux"}.
 	Tools    map[string]string `json:"tools,omitempty"`
 	LogLevel string            `json:"logLevel,omitempty"`
@@ -83,6 +85,12 @@ type reviewConfig struct {
 	Tool   string `json:"tool,omitempty"`
 	Model  string `json:"model,omitempty"`
 	Effort string `json:"effort,omitempty"`
+}
+
+// templateConfig is one prompt template.
+type templateConfig struct {
+	Name   string `json:"name"`
+	Prompt string `json:"prompt"`
 }
 
 type featureFlagsConfig struct {
@@ -378,6 +386,10 @@ func applyFile(out *settings, file fileConfig) {
 
 	applyRemote(out, file.Remote)
 	applyGitLab(out, file.GitLab)
+
+	if file.Templates != nil {
+		out.Templates = file.Templates
+	}
 
 	for name, path := range file.Tools {
 		out.Tools[name] = path
