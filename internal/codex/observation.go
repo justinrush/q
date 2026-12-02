@@ -28,6 +28,7 @@ type rolloutObservation struct {
 	proposed   bool
 	approved   bool
 	activeTurn string
+	activeMode string
 	active     bool
 }
 
@@ -95,13 +96,14 @@ type observationRecord struct {
 }
 
 type observationPayload struct {
-	ID      string `json:"id"`
-	TurnID  string `json:"turn_id"`
-	Model   string `json:"model"`
-	Effort  string `json:"effort"`
-	Type    string `json:"type"`
-	Role    string `json:"role"`
-	Content []struct {
+	ID       string `json:"id"`
+	TurnID   string `json:"turn_id"`
+	ModeKind string `json:"collaboration_mode_kind"`
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
+	Type     string `json:"type"`
+	Role     string `json:"role"`
+	Content  []struct {
 		Text string `json:"text"`
 	} `json:"content"`
 	Collaboration *struct {
@@ -127,12 +129,14 @@ func (o *rolloutObservation) apply(line []byte) {
 	case "session_meta":
 		if p.ID != "" && p.ID != o.session {
 			o.settings = mission.TurnSettings{}
+			o.activeMode = ""
 			o.session = p.ID
 		}
 	case "event_msg":
 		switch p.Type {
 		case "task_started":
 			o.activeTurn, o.active = p.TurnID, true
+			o.activeMode = p.ModeKind
 		case "task_complete", "turn_aborted":
 			if p.TurnID == o.activeTurn {
 				o.active = false
@@ -148,6 +152,10 @@ func (o *rolloutObservation) apply(line []byte) {
 			if p.Collaboration.Settings.Effort != "" {
 				s.Effort = p.Collaboration.Settings.Effort
 			}
+		}
+		// Some rollouts report the mode only on the matching task_started event.
+		if s.Mode == "" && p.TurnID != "" && p.TurnID == o.activeTurn {
+			s.Mode = o.activeMode
 		}
 		if o.proposed && o.settings.Mode == modePlan && s.Mode == modeDefault {
 			o.approved = true
