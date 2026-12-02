@@ -22,6 +22,38 @@ func TestRecordedPlanSettings(t *testing.T) {
 	}
 }
 
+func TestObservationModeFromTaskStarted(t *testing.T) {
+	start := `{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1","collaboration_mode_kind":"default"}}`
+	context := `{"type":"turn_context","payload":{"turn_id":"t1","model":"gpt-6.2-astra","effort":"low"}}`
+	for name, tc := range map[string]struct {
+		before  string
+		context string
+		want    string
+	}{
+		"same turn":      {context: context, want: "default"},
+		"different turn": {context: strings.ReplaceAll(context, "t1", "t2")},
+		"changed session": {
+			before:  `{"type":"session_meta","payload":{"id":"other-thread"}}`,
+			context: context,
+		},
+		"explicit mode takes precedence": {
+			context: `{"type":"turn_context","payload":{"turn_id":"t1","model":"gpt-6.2-astra","effort":"low","collaboration_mode":{"mode":"plan"}}}`,
+			want:    "plan",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := rolloutObservation{session: "thread"}
+			o.apply([]byte(start))
+			o.apply([]byte(tc.before))
+			o.apply([]byte(tc.context))
+			got := o.settings
+			if got.Mode != tc.want || got.Model != "gpt-6.2-astra" || got.Effort != "low" {
+				t.Fatalf("observed %+v, want mode %q with gpt-6.2-astra/low", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestObservationPartialAndOversizedRecords(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	first := `{"timestamp":"2026-10-20T21:19:17Z","type":"turn_context","payload":{"turn_id":"t1","model":"planner","effort":"low","collaboration_mode":{"mode":"plan"}}}`
