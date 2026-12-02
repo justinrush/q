@@ -263,7 +263,7 @@ recently updated MR first, and each repo gets its own stripe color.
 | key | does |
 |---|---|
 | `o` / `enter` / double-click | open the MR in the browser |
-| `n` | start a mission on it: pick an operation, and the form opens with the MR's repo added if the operation lacks it and checked out on the MR's own source branch, so pushing updates the MR. q never deletes a branch it checked out this way. MRs from forks branch from the target instead |
+| `n` | start a mission on it: pick an operation, then a [prompt template](#prompt-templates) (or blank), and the form opens titled `!<number> <repo>` with the MR's repo added if the operation lacks it and checked out on the MR's own source branch, so pushing updates the MR. q never deletes a branch it checked out this way. MRs from forks branch from the target instead |
 | `c` | close the MR, after asking |
 | `d` | mark it draft, after asking |
 | `r` | refresh now |
@@ -274,6 +274,27 @@ The line above the lanes shows each instance's interval, last refresh time, and
 p95, so you can see whether to tighten or loosen `refresh`. q reads GitLab's
 GraphQL API directly. The token comes from `tokenEnv` when it is set, otherwise
 from glab (`glab auth login --hostname <host>`), so none is stored in q's config.
+
+### Prompt templates
+
+The **Templates** tab (`P`) holds named prompts that `n` on the MRs tab offers
+after the operation picker. `blank` is always the first choice. Press `a` to
+add a template, `e` or `enter` to edit, and `d` to delete; in the editor
+`enter` adds a newline, `tab` switches fields and `ctrl+s` saves. Templates are
+written to `templates` in the config file.
+
+These placeholders are filled in from the MR; any other braces are left alone:
+
+| placeholder | becomes |
+|---|---|
+| `{ref}` | the MR's reference, e.g. `group/repo!42` |
+| `{iid}` | the MR number |
+| `{title}` | the MR title |
+| `{url}` | the MR's web URL |
+| `{repo}` | the repository name, without its group path |
+| `{project}` | the full project path |
+| `{source}`, `{target}` | the source and target branches |
+| `{author}` | the author's username |
 
 ## Two machines
 
@@ -559,6 +580,7 @@ settings without writing anything.
   "tui": { "mouse": true, "lanes": "vertical" },
   "review": { "tool": "codex", "model": "", "effort": "high" },
   "gitlab": { "instances": [{ "name": "work", "url": "https://gitlab.example.com", "refresh": "5m" }] },
+  "templates": [{ "name": "review", "prompt": "Review {ref}: {title}\n{url}\n\nLeave findings as draft notes." }],
   "tools": { "tmux": "/usr/bin/tmux" },
   "logLevel": "info"
 }
@@ -597,6 +619,7 @@ settings without writing anything.
 | `remote.witness.kubernetes` | keep the pair's claim in a Lease: `namespace` and `lease` (the same on both machines), and this machine's `kubeconfig` and `context`. Set with `q remote witness kubernetes` |
 | `remote.witness.azure` | keep it in a blob instead: `account`, `container`, `blob`, and optionally `endpoint`. Set with `q remote witness azure` |
 | `gitlab.instances` | GitLab servers for the [MRs tab](#merge-requests): `name` (the alias on cards), `url`, `refresh` (defaults to `5m`), and optionally `tokenEnv`, an environment variable holding a token to use instead of glab's |
+| `templates` | prompt templates offered when starting a mission on an MR: `name` and `prompt`. Edited on the [Templates tab](#prompt-templates) |
 | `tui.mouse` | enable mouse support in the TUI (clicking cards, tabs, and scrolling). Defaults to `true` |
 | `tui.lanes` | the board's starting layout: `vertical` (lanes are columns) or `horizontal` (lanes are rows with cards side by side, suited to a narrow window). `v` toggles it while q runs. Defaults to `vertical` |
 | `tools` | absolute paths for `git`, `tmux`, `osascript`, … overriding `PATH` |

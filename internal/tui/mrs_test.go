@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -179,7 +180,7 @@ func TestMissionForMR(t *testing.T) {
 	t.Run("adds the repo when the operation lacks it", func(t *testing.T) {
 		op := mission.Operation{ID: "op1", Repos: []mission.Repo{{Name: "other", Path: "/src/other"}}}
 
-		ms, note, err := missionForMR(mr, op, "me")
+		ms, note, err := missionForMR(mr, op, "do it")
 		if err != nil || note != "" {
 			t.Fatal(err, note)
 		}
@@ -192,7 +193,7 @@ func TestMissionForMR(t *testing.T) {
 			t.Fatalf("mission = %+v", ms)
 		}
 
-		if !strings.Contains(ms.Name, "!7") || !strings.Contains(ms.Prompt, "unresolved review threads") {
+		if ms.Name != "!7 proj" || ms.Prompt != "do it" {
 			t.Fatalf("name %q prompt %q", ms.Name, ms.Prompt)
 		}
 	})
@@ -200,7 +201,7 @@ func TestMissionForMR(t *testing.T) {
 	t.Run("reuses the operation's repo matched by origin", func(t *testing.T) {
 		op := mission.Operation{ID: "op1", Repos: []mission.Repo{{Name: "proj-main", Path: "/elsewhere/proj", URL: "gl.example.com/g/proj"}}}
 
-		ms, _, err := missionForMR(mr, op, "me")
+		ms, _, err := missionForMR(mr, op, "do it")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,7 +214,7 @@ func TestMissionForMR(t *testing.T) {
 	t.Run("refuses a name clash", func(t *testing.T) {
 		op := mission.Operation{ID: "op1", Name: "ops", Repos: []mission.Repo{{Name: "proj", Path: "/other/proj"}}}
 
-		if _, _, err := missionForMR(mr, op, "me"); err == nil {
+		if _, _, err := missionForMR(mr, op, "do it"); err == nil {
 			t.Fatal("expected an error")
 		}
 	})
@@ -222,7 +223,7 @@ func TestMissionForMR(t *testing.T) {
 		fork := mr
 		fork.SourceProject = "someone/proj"
 
-		ms, note, err := missionForMR(fork, mission.Operation{ID: "op1"}, "me")
+		ms, note, err := missionForMR(fork, mission.Operation{ID: "op1"}, "")
 		if err != nil || note == "" || ms.BaseBranches["proj"] != "main" || len(ms.CheckoutBranches) != 0 {
 			t.Fatalf("mission = %+v note %q err %v", ms, note, err)
 		}
@@ -232,7 +233,7 @@ func TestMissionForMR(t *testing.T) {
 		missing := mr
 		missing.LocalPath = ""
 
-		if _, _, err := missionForMR(missing, mission.Operation{ID: "op1"}, "me"); err == nil {
+		if _, _, err := missionForMR(missing, mission.Operation{ID: "op1"}, ""); err == nil {
 			t.Fatal("expected an error")
 		}
 	})
@@ -392,5 +393,142 @@ func TestMRBoardDoubleClickOpens(t *testing.T) {
 
 	if msg, ok := cmd().(openMRMsg); !ok || msg.MR.IID != 1 {
 		t.Fatalf("double click emitted %#v", cmd())
+	}
+}
+
+func TestExpandTemplate(t *testing.T) {
+	mr := testMR(42, gitlab.LaneRespond, "Add widgets")
+
+	got := expandTemplate("Review {ref} ({repo}, {project}) !{iid}: {title}\n{url}\n{source} -> {target} by {author}\n{\"json\": {unknown}}", mr)
+	want := "Review g/proj!42 (proj, g/proj) !42: Add widgets\n" + mr.WebURL +
+		"\nfeat/Add widgets -> main by me\n{\"json\": {unknown}}"
+
+	if got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// After the operation, n on an MR asks for a template, always offering blank
+// first, and the form opens with the expanded template as its prompt.
+func TestMRMissionPicksATemplate(t *testing.T) {
+	a := testApp(t)
+	op := mission.Operation{ID: "op1", Name: "ops", Repos: []mission.Repo{{Name: "proj", Path: "/src/proj"}}}
+	a.snapshot = mission.Snapshot{Operations: []mission.Operation{op}}
+	a.opts.Templates = []PromptTemplate{{Name: "review", Prompt: "Review {ref}.\nBe thorough."}}
+	mr := testMR(9, gitlab.LaneRespond, "Add widgets")
+
+	a.Update(mrOperationPickedMsg{MR: mr, OperationID: "op1"})
+
+	list, ok := a.modal.(*listModal)
+	if !ok || len(list.items) != 2 || list.items[0].Label != "blank" || list.items[1].Label != "review" {
+		t.Fatalf("template picker = %#v", a.modal)
+	}
+
+	for _, tc := range []struct{ key, prompt string }{
+		{blankTemplateKey, ""},
+		{"review", "Review g/proj!9.\nBe thorough."},
+	} {
+		a.modal = nil
+		a.Update(mrTemplatePickedMsg{MR: mr, OperationID: "op1", Template: tc.key})
+
+		form, ok := a.modal.(*missionForm)
+		if !ok {
+			t.Fatalf("modal = %#v", a.modal)
+		}
+
+		if form.name.Value() != "!9 proj" || form.prompt.Value() != tc.prompt {
+			t.Fatalf("%q: name %q prompt %q", tc.key, form.name.Value(), form.prompt.Value())
+		}
+	}
+}
+
+func TestTemplateFormValidates(t *testing.T) {
+	all := []PromptTemplate{{Name: "review", Prompt: "x"}, {Name: "fix", Prompt: "y"}}
+	form := newTemplateForm(-1, PromptTemplate{}, all)
+
+	submit := func() (modal, tea.Cmd) { return form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}) }
+
+	if next, _ := submit(); next == nil || form.err == "" {
+		t.Fatal("an empty template was accepted")
+	}
+
+	form.name.SetValue("Blank")
+	form.prompt.SetValue("p")
+
+	if next, _ := submit(); next == nil || !strings.Contains(form.err, "always offered") {
+		t.Fatalf("blank accepted: %q", form.err)
+	}
+
+	form.name.SetValue("Review")
+
+	if next, _ := submit(); next == nil || !strings.Contains(form.err, "already exists") {
+		t.Fatalf("duplicate accepted: %q", form.err)
+	}
+
+	// Editing a template may keep its own name.
+	form = newTemplateForm(0, all[0], all)
+
+	next, cmd := submit()
+	if next != nil || cmd == nil {
+		t.Fatalf("edit refused: %q", form.err)
+	}
+
+	if msg, ok := cmd().(submitTemplateMsg); !ok || msg.Index != 0 || msg.Template.Name != "review" {
+		t.Fatalf("submitted %#v", msg)
+	}
+}
+
+func TestTemplatesAreSavedAndShown(t *testing.T) {
+	a := testApp(t)
+
+	var saved []PromptTemplate
+
+	a.opts.SaveTemplates = func(_ context.Context, templates []PromptTemplate) error {
+		saved = templates
+
+		return nil
+	}
+
+	run := func(msg tea.Msg) {
+		t.Helper()
+
+		for msg != nil {
+			_, cmd := a.Update(msg)
+			if cmd == nil {
+				return
+			}
+
+			msg = cmd()
+		}
+	}
+
+	run(submitTemplateMsg{Index: -1, Template: PromptTemplate{Name: "review", Prompt: "r"}})
+	run(submitTemplateMsg{Index: -1, Template: PromptTemplate{Name: "fix", Prompt: "f"}})
+	run(submitTemplateMsg{Index: 0, Template: PromptTemplate{Name: "review", Prompt: "r2"}})
+
+	if len(saved) != 2 || saved[0].Prompt != "r2" || saved[1].Name != "fix" || len(a.opts.Templates) != 2 {
+		t.Fatalf("saved %+v opts %+v", saved, a.opts.Templates)
+	}
+
+	a.Update(deleteTemplateMsg{Index: 0})
+
+	confirm, ok := a.modal.(*confirmModal)
+	if !ok {
+		t.Fatalf("modal = %#v", a.modal)
+	}
+
+	run(confirm.onConfirm())
+
+	if len(saved) != 1 || saved[0].Name != "fix" {
+		t.Fatalf("after delete saved %+v", saved)
+	}
+
+	a.active = tabTemplates
+	a.width, a.height = 120, 30
+	a.modal = nil
+	a.templates.SetSize(120, 27)
+
+	if out := a.View(); !strings.Contains(out, "fix") || !strings.Contains(out, "{ref}") {
+		t.Fatalf("templates view:\n%s", out)
 	}
 }

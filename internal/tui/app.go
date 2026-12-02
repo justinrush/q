@@ -42,6 +42,7 @@ const (
 	tabBoard tab = iota
 	tabOperations
 	tabMRs
+	tabTemplates
 	tabCount
 )
 
@@ -71,6 +72,12 @@ type Options struct {
 	// SaveGitLabInstance adds or replaces a GitLab instance in the config file
 	// and restarts the daemon. Nil disables adding instances from the board.
 	SaveGitLabInstance func(context.Context, GitLabInstance) error
+	// Templates are the prompt templates offered when starting a mission on
+	// an MR, in the order the Templates tab lists them.
+	Templates []PromptTemplate
+	// SaveTemplates replaces the prompt templates in the config file. Nil
+	// disables editing them from the board.
+	SaveTemplates func(context.Context, []PromptTemplate) error
 }
 
 // GitLabInstance is an instance as the add-instance form collects it.
@@ -108,6 +115,7 @@ type App struct {
 	board      *Board
 	operations *Operations
 	mrs        *MRBoard
+	templates  *Templates
 	active     tab
 
 	modal modal
@@ -161,6 +169,7 @@ func New(c *api.Client, opts Options) *App {
 		board:       board,
 		operations:  NewOperations(),
 		mrs:         NewMRBoard(),
+		templates:   NewTemplates(opts.Templates),
 		events:      make(chan tea.Msg, 64),
 		lastEvent:   time.Now(),
 		reconnectIn: 500 * time.Millisecond,
@@ -275,6 +284,7 @@ func (a *App) resize(msg tea.WindowSizeMsg) {
 	a.board.SetSize(msg.Width, inner)
 	a.operations.SetSize(msg.Width, inner)
 	a.mrs.SetSize(msg.Width, inner)
+	a.templates.SetSize(msg.Width, inner)
 }
 
 // handleKey routes a keypress: modals first, then globals, then the active view.
@@ -297,6 +307,8 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return a.board.Update(msg)
 	case tabMRs:
 		return a.mrs.Update(msg)
+	case tabTemplates:
+		return a.templates.Update(msg)
 	default:
 		return a.operations.Update(msg)
 	}
@@ -347,6 +359,8 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			return a.board.HandleMouse(msg, bodyX, bodyY)
 		case tabMRs:
 			return a.mrs.HandleMouse(msg, bodyX, bodyY)
+		case tabTemplates:
+			return a.templates.HandleMouse(msg, bodyX, bodyY)
 		default:
 			return a.operations.HandleMouse(msg, bodyX, bodyY)
 		}
@@ -385,6 +399,10 @@ func (a *App) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	case key.Matches(msg, a.keys.MRs):
 		a.active = tabMRs
+
+		return nil, true
+	case key.Matches(msg, a.keys.Templates):
+		a.active = tabTemplates
 
 		return nil, true
 	case key.Matches(msg, a.keys.Refresh):
@@ -539,6 +557,8 @@ func (a *App) View() string {
 		body = a.operations.View()
 	case tabMRs:
 		body = a.mrs.View()
+	case tabTemplates:
+		body = a.templates.View()
 	default:
 		body = a.board.View()
 	}
@@ -699,6 +719,8 @@ func (a *App) footer() string {
 		bindings = a.board.Help()
 	case tabMRs:
 		bindings = a.mrs.Help()
+	case tabTemplates:
+		bindings = a.templates.Help()
 	default:
 		bindings = a.operations.Help()
 	}
@@ -729,6 +751,7 @@ func (a *App) helpBody() string {
 		{"board", a.board.FullHelp()},
 		{"operations", keys.NewOperations().FullHelp()},
 		{"merge requests", keys.NewMRs().FullHelp()},
+		{"templates", keys.NewTemplates().FullHelp()},
 		{"forms", keys.NewForm().FullHelp()},
 	}
 
@@ -769,7 +792,7 @@ func (a *App) helpBody() string {
 
 // tabTitles lists the tab labels in tab order.
 func (a *App) tabTitles() []string {
-	return []string{a.board.Title(), a.operations.Title(), a.mrs.Title()}
+	return []string{a.board.Title(), a.operations.Title(), a.mrs.Title(), a.templates.Title()}
 }
 
 // currentOperationID returns the operation to preselect in a new-mission form.

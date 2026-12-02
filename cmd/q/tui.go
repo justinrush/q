@@ -102,6 +102,8 @@ func tuiOptions() (tui.Options, error) {
 		},
 		SaveFeatures:       saveFeatureFlags,
 		SaveGitLabInstance: saveGitLabInstance,
+		Templates:          tuiTemplates(cfg.Templates),
+		SaveTemplates:      saveTemplates,
 		Repos: git.ScanOptions{
 			Roots:    cfg.Repos.Roots,
 			MaxDepth: cfg.Repos.MaxDepth,
