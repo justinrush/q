@@ -244,7 +244,7 @@ func truncate(s string, n int) string {
 // fail the whole refresh. They are fetched per MR by discussionsQuery instead.
 const mrFields = `
 fragment mr on MergeRequest {
-  iid title webUrl draft createdAt updatedAt sourceBranch targetBranch
+  iid title webUrl draft createdAt updatedAt sourceBranch targetBranch approved mergeable
   userNotesCount resolvableDiscussionsCount resolvedDiscussionsCount
   author { username }
   project { fullPath sshUrlToRepo httpUrlToRepo }
@@ -287,6 +287,8 @@ type wireUser struct {
 }
 
 type wireMR struct {
+	Approved     bool      `json:"approved"`
+	Mergeable    bool      `json:"mergeable"`
 	IID          string    `json:"iid"`
 	Title        string    `json:"title"`
 	WebURL       string    `json:"webUrl"`
@@ -608,6 +610,7 @@ func (c *Client) convert(w wireMR, stateKnown bool) MR {
 		Title:            w.Title,
 		WebURL:           w.WebURL,
 		Draft:            w.Draft,
+		ReadyToMerge:     w.Approved && w.Mergeable,
 		SourceBranch:     w.SourceBranch,
 		TargetBranch:     w.TargetBranch,
 		CreatedAt:        w.CreatedAt,

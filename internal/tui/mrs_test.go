@@ -60,7 +60,7 @@ func TestMRBoardRendersLanesAndStatus(t *testing.T) {
 
 	out := view.View()
 
-	for _, want := range []string{"DRAFT 1", "WAITING 0", "RESPOND 1", "PQA:WAITING 0", "PQA:DONE 0", "drafty", "needs answers", "work every 5m", "p95 2.4s"} {
+	for _, want := range []string{"DEV: Draft 1", "DEV: Waiting 0", "DEV: Waiting on me 1", "PQA: Waiting on me 0", "PQA: Waiting on Dev 0", "drafty", "needs answers", "work every 5m", "p95 2.4s"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("view missing %q:\n%s", want, out)
 		}
@@ -342,6 +342,57 @@ func TestMRBoardFiltersByProject(t *testing.T) {
 
 	if out := view.View(); !strings.Contains(out, "in a") || view.FilterLabel() != "" {
 		t.Fatalf("esc did not clear the filter:\n%s", out)
+	}
+}
+
+func TestMRProjectPickerFiltersWhileTyping(t *testing.T) {
+	a := testApp(t)
+	a.active = tabMRs
+	a.width, a.height = 100, 24
+	first := testMR(1, gitlab.LaneWaiting, "first")
+	first.Project = "g/jq"
+	second := testMR(2, gitlab.LaneWaiting, "second")
+	second.Project = "g/jq-kit"
+	other := testMR(3, gitlab.LaneWaiting, "other")
+	a.mrs.SetState(testGitLabState(first, second, other))
+
+	press := func(key tea.KeyMsg) {
+		_, cmd := a.Update(key)
+		if cmd != nil {
+			a.Update(cmd())
+		}
+	}
+	typeText := func(value string) {
+		for _, r := range value {
+			press(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		}
+	}
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
+
+	typeText("/")
+	typeText("JQ")
+	out := a.View()
+	if !strings.Contains(out, second.Project) || strings.Contains(out, other.Project) {
+		t.Fatalf("picker did not filter projects:\n%s", out)
+	}
+
+	typeText("x")
+	press(enter)
+	if a.modal == nil || !strings.Contains(a.View(), "no matches") {
+		t.Fatal("enter on an empty result dismissed the picker")
+	}
+
+	press(tea.KeyMsg{Type: tea.KeyBackspace})
+	press(tea.KeyMsg{Type: tea.KeyDown})
+	press(enter)
+	if a.modal != nil || a.mrs.FilterLabel() != "filter: "+second.Project {
+		t.Fatalf("selected filter = %q", a.mrs.FilterLabel())
+	}
+
+	typeText("/")
+	press(enter)
+	if a.modal != nil || a.mrs.FilterLabel() != "" {
+		t.Fatal("selecting all repos did not clear the filter")
 	}
 }
 

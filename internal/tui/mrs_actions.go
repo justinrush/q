@@ -534,8 +534,7 @@ func (a *App) showMRFilter() tea.Cmd {
 		return emit(toastMsg{text: "no merge requests to filter"})
 	}
 
-	items := make([]listItem, 0, len(names)+1)
-	items = append(items, listItem{Key: "", Label: "all repos"})
+	items := []listItem{{Label: "all repos"}}
 
 	for _, name := range names {
 		items = append(items, listItem{
@@ -547,9 +546,9 @@ func (a *App) showMRFilter() tea.Cmd {
 		})
 	}
 
-	a.modal = newList("Filter MRs", "show only one repo", items, func(picked string) tea.Cmd {
+	a.modal = newList("Filter MRs", "type to filter by project", items, func(picked string) tea.Cmd {
 		return emit(setMRFilterMsg{Project: picked})
-	})
+	}).searchable()
 
 	return nil
 }
