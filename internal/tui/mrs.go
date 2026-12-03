@@ -483,6 +483,14 @@ func (m *MRBoard) laneWidths() []int {
 	return widths
 }
 
+var mrLaneLabels = map[gitlab.Lane]string{
+	gitlab.LaneDraft:      "DEV: Draft",
+	gitlab.LaneWaiting:    "DEV: Waiting",
+	gitlab.LaneRespond:    "DEV: Waiting on me",
+	gitlab.LanePQAWaiting: "PQA: Waiting on me",
+	gitlab.LanePQADone:    "PQA: Waiting on Dev",
+}
+
 // View renders the board.
 func (m *MRBoard) View() string {
 	status := m.statusLine()
@@ -498,7 +506,7 @@ func (m *MRBoard) View() string {
 
 	if m.focusMode() {
 		header := fmt.Sprintf("‹ %d/%d %s %d ›", m.lane+1, len(gitlab.Lanes),
-			strings.ToUpper(string(gitlab.Lanes[m.lane])), len(m.lanes[m.lane]))
+			mrLaneLabels[gitlab.Lanes[m.lane]], len(m.lanes[m.lane]))
 
 		return lipgloss.JoinVertical(lipgloss.Left, status,
 			styles.LaneHeaderFocused.Render(styles.Truncate(header, m.width)),
@@ -522,7 +530,7 @@ func (m *MRBoard) renderLane(lane, width int) string {
 		style = styles.LaneHeaderFocused
 	}
 
-	label := fmt.Sprintf("%s %d", strings.ToUpper(string(gitlab.Lanes[lane])), len(m.lanes[lane]))
+	label := fmt.Sprintf("%s %d", mrLaneLabels[gitlab.Lanes[lane]], len(m.lanes[lane]))
 
 	return lipgloss.NewStyle().Width(width).Render(lipgloss.JoinVertical(lipgloss.Left,
 		style.Render(styles.Truncate(label, width)), m.renderCards(lane, width)))

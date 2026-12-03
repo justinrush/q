@@ -163,6 +163,7 @@ type listModal struct {
 	hint   string
 	items  []listItem
 	cursor int
+	query  *textArea
 	// onPick receives the chosen item's key.
 	onPick func(string) tea.Cmd
 	// parent is the modal to restore when this one closes, for a picker opened from
@@ -197,21 +198,73 @@ func (m *listModal) under(parent modal) *listModal {
 	return m
 }
 
+// searchable focuses a text field and reserves printable keys for search.
+func (m *listModal) searchable() *listModal {
+	m.query = newTextArea("", false)
+
+	return m
+}
+
+func (m *listModal) matches() []listItem {
+	if m.query == nil {
+		return m.items
+	}
+
+	query := strings.ToLower(strings.TrimSpace(m.query.Value()))
+	if query == "" {
+		return m.items
+	}
+
+	var matches []listItem
+	for _, item := range m.items {
+		if strings.Contains(strings.ToLower(item.Label), query) {
+			matches = append(matches, item)
+		}
+	}
+
+	return matches
+}
+
 // Update implements modal.
 func (m *listModal) Update(msg tea.KeyMsg) (modal, tea.Cmd) {
-	switch msg.String() {
-	case keyEsc, keyQuit:
+	pressed := msg.String()
+	if m.query == nil {
+		switch pressed {
+		case keyQuit:
+			pressed = keyEsc
+		case keyVimUp:
+			pressed = keyUp
+		case keyVimDown:
+			pressed = keyDown
+		}
+	}
+
+	matches := m.matches()
+	switch pressed {
+	case keyEsc:
 		return m.close()
-	case keyUp, keyVimUp:
-		m.cursor = clamp(m.cursor-1, max(0, len(m.items)-1))
-	case keyDown, keyVimDown:
-		m.cursor = clamp(m.cursor+1, max(0, len(m.items)-1))
+	case keyUp:
+		m.cursor = clamp(m.cursor-1, max(0, len(matches)-1))
+	case keyDown:
+		m.cursor = clamp(m.cursor+1, max(0, len(matches)-1))
 	case keyEnter:
-		if len(m.items) == 0 {
-			return m.close()
+		if len(matches) > 0 {
+			return m.parent, m.onPick(matches[m.cursor].Key)
 		}
 
-		return m.parent, m.onPick(m.items[m.cursor].Key)
+		if m.query == nil {
+			return m.close()
+		}
+	default:
+		if m.query != nil {
+			before := m.query.Value()
+			cmd := m.query.Update(msg)
+			if m.query.Value() != before {
+				m.cursor = 0
+			}
+
+			return m, cmd
+		}
 	}
 
 	return m, nil
@@ -236,14 +289,26 @@ func (m *listModal) View(width, height int) string {
 		rows = append(rows, styles.FieldLabel.Render(m.hint))
 	}
 
+	matches := m.matches()
 	rows = append(rows, "")
 
-	if len(m.items) == 0 {
+	first, end := 0, len(matches)
+	if m.query != nil {
+		inner := min(max(width-20, 30), 90)
+		rows = append(rows, m.query.View(inner), "")
+		if len(matches) == 0 {
+			rows = append(rows, styles.CardDetail.Render("no matches"))
+		}
+
+		visible := max(1, height-11)
+		first = min(max(0, m.cursor-visible+1), max(0, len(matches)-visible))
+		end = min(first+visible, len(matches))
+	} else if len(matches) == 0 {
 		rows = append(rows, styles.CardDetail.Render("nothing to choose from"))
 	}
 
-	for i, item := range m.items {
-		rows = append(rows, m.renderItem(i, item))
+	for i := first; i < end; i++ {
+		rows = append(rows, m.renderItem(i, matches[i]))
 	}
 
 	cancel := "esc cancel"

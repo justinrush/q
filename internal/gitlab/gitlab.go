@@ -147,6 +147,7 @@ type MR struct {
 	IID           int       `json:"iid"`
 	Title         string    `json:"title"`
 	WebURL        string    `json:"webUrl"`
+	ReadyToMerge  bool      `json:"readyToMerge,omitempty"`
 	Draft         bool      `json:"draft,omitempty"`
 	Author        string    `json:"author"`
 	SourceBranch  string    `json:"sourceBranch"`

@@ -16,123 +16,126 @@ func TestClassify(t *testing.T) {
 
 	const me = "me"
 
-	tests := []struct {
-		name   string
+	tests := map[string]struct {
 		mr     MR
 		want   Lane
 		listed bool
 	}{
-		{
-			name: "authored draft", listed: true, want: LaneDraft,
+		"authored draft": {
+			listed: true, want: LaneDraft,
 			mr: MR{Author: me, Draft: true, Discussions: []Discussion{thread(false, "bob")}},
 		},
-		{
-			name: "authored with no reviewer waits", listed: true, want: LaneWaiting,
+		"authored with no reviewer waits": {
+			listed: true, want: LaneWaiting,
 			mr: MR{Author: me},
 		},
-		{
-			name: "authored pending reviewer waits", listed: true, want: LaneWaiting,
+		"authored pending reviewer waits": {
+			listed: true, want: LaneWaiting,
 			mr: MR{Author: me, ReviewStateKnown: true, Reviewers: []Reviewer{{Username: "bob", State: ReviewUnreviewed}}},
 		},
-		{
-			name: "authored with unanswered thread responds", listed: true, want: LaneRespond,
+		"authored with unanswered thread responds": {
+			listed: true, want: LaneRespond,
 			mr: MR{Author: me, Reviewers: []Reviewer{{Username: "bob"}}, Discussions: []Discussion{thread(false, "bob")}},
 		},
-		{
-			name: "authored after I answered waits", listed: true, want: LaneWaiting,
+		"authored after I answered waits": {
+			listed: true, want: LaneWaiting,
 			mr: MR{Author: me, Reviewers: []Reviewer{{Username: "bob"}}, Discussions: []Discussion{thread(false, "bob", me)}},
 		},
-		{
-			name: "resolved threads are ignored", listed: true, want: LaneWaiting,
+		"resolved threads are ignored": {
+			listed: true, want: LaneWaiting,
 			mr: MR{Author: me, Discussions: []Discussion{thread(true, "bob")}},
 		},
-		{
-			name: "non-resolvable comments are ignored", listed: true, want: LaneWaiting,
+		"non-resolvable comments are ignored": {
+			listed: true, want: LaneWaiting,
 			mr: MR{Author: me, Discussions: []Discussion{{Notes: []Note{{Author: "bob"}}}}},
 		},
-		{
-			name: "system notes do not count as the last word", listed: true, want: LaneWaiting,
+		"system notes do not count as the last word": {
+			listed: true, want: LaneWaiting,
 			mr: MR{Author: me, Discussions: []Discussion{{Resolvable: true, Notes: []Note{{Author: me}, {Author: "bob", System: true}}}}},
 		},
-		{
-			name: "changes requested without threads responds", listed: true, want: LaneRespond,
+		"changes requested without threads responds": {
+			listed: true, want: LaneRespond,
 			mr: MR{Author: me, ReviewStateKnown: true, Reviewers: []Reviewer{{Username: "bob", State: ReviewRequestedChanges}}},
 		},
-		{
-			name: "approved waits on merge", listed: true, want: LaneWaiting,
+		"individual reviewer approval does not make MR ready": {
+			listed: true, want: LaneWaiting,
 			mr: MR{Author: me, ReviewStateKnown: true, Reviewers: []Reviewer{{Username: "bob", State: ReviewApproved, Approved: true}}},
 		},
-		{
-			name: "someone else's draft is hidden", listed: false,
-			mr: MR{Author: "alice", Draft: true, Reviewers: []Reviewer{{Username: me}}},
+		"authored and ready to merge needs me": {
+			listed: true, want: LaneRespond,
+			mr: MR{Author: me, ReadyToMerge: true},
 		},
-		{
-			name: "not a reviewer is hidden", listed: false,
-			mr: MR{Author: "alice", Reviewers: []Reviewer{{Username: "bob"}}},
+		"someone else's draft is hidden": {
+			listed: false,
+			mr:     MR{Author: "alice", Draft: true, Reviewers: []Reviewer{{Username: me}}},
 		},
-		{
-			name: "unreviewed is pqa waiting", listed: true, want: LanePQAWaiting,
+		"not a reviewer is hidden": {
+			listed: false,
+			mr:     MR{Author: "alice", Reviewers: []Reviewer{{Username: "bob"}}},
+		},
+		"unreviewed is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
 			mr: MR{Author: "alice", ReviewStateKnown: true, Reviewers: []Reviewer{{Username: me, State: ReviewUnreviewed}}},
 		},
-		{
-			name: "re-requested review is pqa waiting", listed: true, want: LanePQAWaiting,
+		"re-requested review is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
 			mr: MR{
 				Author: "alice", ReviewStateKnown: true,
 				Reviewers:   []Reviewer{{Username: me, State: ReviewUnreviewed}},
 				Discussions: []Discussion{thread(true, me, "alice")},
 			},
 		},
-		{
-			name: "reviewed is pqa done", listed: true, want: LanePQADone,
+		"reviewed is pqa done": {
+			listed: true, want: LanePQADone,
 			mr: MR{
 				Author: "alice", ReviewStateKnown: true,
 				Reviewers:   []Reviewer{{Username: me, State: ReviewRequestedChanges}},
 				Discussions: []Discussion{thread(false, me)},
 			},
 		},
-		{
-			name: "author replied to my thread is pqa waiting", listed: true, want: LanePQAWaiting,
+		"author replied to my thread is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
 			mr: MR{
 				Author: "alice", ReviewStateKnown: true,
 				Reviewers:   []Reviewer{{Username: me, State: ReviewRequestedChanges}},
 				Discussions: []Discussion{thread(false, me, "alice")},
 			},
 		},
-		{
-			name: "approved is pqa done", listed: true, want: LanePQADone,
+		"approved is pqa done": {
+			listed: true, want: LanePQADone,
 			mr: MR{Author: "alice", ReviewStateKnown: true, Reviewers: []Reviewer{{Username: me, State: ReviewApproved}}},
 		},
-		{
-			name: "approved stays pqa done when the author replies", listed: true, want: LanePQADone,
+		"approved stays pqa done when the author replies": {
+			listed: true, want: LanePQADone,
 			mr: MR{
 				Author: "alice", ReviewStateKnown: true,
 				Reviewers:   []Reviewer{{Username: me, State: ReviewApproved, Approved: true}},
 				Discussions: []Discussion{thread(false, me, "alice")},
 			},
 		},
-		{
-			name: "fallback: approved with an open thread is pqa done", listed: true, want: LanePQADone,
+		"fallback: approved with an open thread is pqa done": {
+			listed: true, want: LanePQADone,
 			mr: MR{
 				Author: "alice", Reviewers: []Reviewer{{Username: me}}, ApprovedBy: []string{me},
 				Discussions: []Discussion{thread(false, me, "alice")},
 			},
 		},
-		{
-			name: "fallback: untouched is pqa waiting", listed: true, want: LanePQAWaiting,
+		"fallback: untouched is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
 			mr: MR{Author: "alice", Reviewers: []Reviewer{{Username: me}}},
 		},
-		{
-			name: "fallback: commented with last word is pqa done", listed: true, want: LanePQADone,
+		"fallback: commented with last word is pqa done": {
+			listed: true, want: LanePQADone,
 			mr: MR{Author: "alice", Reviewers: []Reviewer{{Username: me}}, Discussions: []Discussion{thread(false, me)}},
 		},
-		{
-			name: "fallback: approved is pqa done", listed: true, want: LanePQADone,
+		"fallback: approved is pqa done": {
+			listed: true, want: LanePQADone,
 			mr: MR{Author: "alice", Reviewers: []Reviewer{{Username: me}}, ApprovedBy: []string{me}},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			got, listed := Classify(me, tt.mr)

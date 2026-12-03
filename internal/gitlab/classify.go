@@ -7,9 +7,9 @@ package gitlab
 // Authored MRs:
 //   - draft: the MR is a draft.
 //   - respond: someone else has the last word in an unresolved thread, or a
-//     reviewer requested changes and review has not been re-requested.
-//   - waiting: anything else, which covers a pending reviewer, an approved MR
-//     waiting on merge, and an MR with no reviewer yet.
+//     reviewer requested changes and review has not been re-requested, or
+//     GitLab reports the MR is fully approved and mergeable.
+//   - waiting: anything else, including a pending reviewer or no reviewer.
 //
 // MRs me reviews:
 //   - pqa:done: me has approved, whatever threads are still open, or me has
@@ -53,6 +53,10 @@ func classifyAuthored(me string, mr MR) Lane {
 		if r.Username != me && r.State == ReviewRequestedChanges {
 			return LaneRespond
 		}
+	}
+
+	if mr.ReadyToMerge {
+		return LaneRespond
 	}
 
 	return LaneWaiting

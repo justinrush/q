@@ -74,7 +74,10 @@ func TestFetchPaginatesAndClassifies(t *testing.T) {
 		case strings.Contains(req.Query, "authoredMergeRequests") && req.Variables["after"] == nil:
 			out = page([]any{mrNode(1, "me", true, "bob", "UNREVIEWED")}, "c1")
 		case strings.Contains(req.Query, "authoredMergeRequests"):
-			out = page([]any{mrNode(2, "me", false, "bob", "UNREVIEWED")}, "")
+			ready := mrNode(169, "me", false, "bob", "APPROVED")
+			ready["approved"] = true
+			ready["mergeable"] = true
+			out = page([]any{mrNode(2, "me", false, "bob", "UNREVIEWED"), ready}, "")
 		default:
 			out = page([]any{mrNode(3, "alice", false, "me", "UNREVIEWED"), mrNode(4, "alice", true, "me", "")}, "")
 		}
@@ -103,7 +106,7 @@ func TestFetchPaginatesAndClassifies(t *testing.T) {
 		}
 	}
 
-	want := map[int]Lane{1: LaneDraft, 2: LaneWaiting, 3: LanePQAWaiting}
+	want := map[int]Lane{1: LaneDraft, 2: LaneWaiting, 3: LanePQAWaiting, 169: LaneRespond}
 	if len(lanes) != len(want) {
 		t.Fatalf("lanes = %v, want %v", lanes, want)
 	}
