@@ -84,7 +84,9 @@ func DefaultPricing() Pricing {
 		"gpt-5.6-terra": {Input: 2, Output: 12, CacheRead: 0.2},
 		"gpt-5.6-luna":  {Input: 0.2, Output: 1.2, CacheRead: 0.02},
 		// Anthropic standard API rates, verified 2026-10-05.
+		// Fable 5.2 verified 2026-12-04.
 		// https://platform.claude.com/docs/en/about-claude/pricing
+		"claude-fable-5-2":  {Input: 8, Output: 40, CacheRead: 0.2},
 		"claude-fable-5-1":  {Input: 10, Output: 50, CacheRead: 0.25},
 		"claude-mythos-5-1": {Input: 10, Output: 50, CacheRead: 0.25},
 		"claude-fable-5":    {Input: 10, Output: 50},

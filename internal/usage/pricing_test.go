@@ -230,6 +230,7 @@ func TestCurrentModelCacheRates(t *testing.T) {
 		{"gpt-5.5", 41.75},
 		{"claude-opus-5-5", 29.2},
 		{"claude-sonnet-5-5", 14.7},
+		{"claude-fable-5-2", 58.2},
 		{"claude-fable-5-1", 72.75},
 		{"claude-mythos-5-1", 72.75},
 	} {
