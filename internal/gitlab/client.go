@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -247,6 +248,7 @@ fragment mr on MergeRequest {
   iid title webUrl draft createdAt updatedAt sourceBranch targetBranch approved mergeable
   userNotesCount resolvableDiscussionsCount resolvedDiscussionsCount
   author { username }
+  assignees { nodes { username } }
   project { fullPath sshUrlToRepo httpUrlToRepo }
   sourceProject { fullPath }
   headPipeline { status }
@@ -301,6 +303,9 @@ type wireMR struct {
 	SourceBranch string    `json:"sourceBranch"`
 	TargetBranch string    `json:"targetBranch"`
 	Author       *wireUser `json:"author"`
+	Assignees    struct {
+		Nodes []wireUser `json:"nodes"`
+	} `json:"assignees"`
 	Project      *struct {
 		FullPath      string `json:"fullPath"`
 		SSHURLToRepo  string `json:"sshUrlToRepo"`
@@ -365,8 +370,8 @@ type listPage struct {
 	} `json:"currentUser"`
 }
 
-// Fetch returns the current user and every open MR they authored or were asked
-// to review, deduplicated and classified. MRs that belong in no lane are left out.
+// Fetch returns the current user and every open MR they authored, are assigned
+// to or were asked to review, deduplicated and classified. MRs that belong in no lane are left out.
 func (c *Client) Fetch(ctx context.Context) (string, []MR, error) {
 	me, authored, err := c.list(ctx, "authoredMergeRequests")
 	if err != nil {
@@ -378,11 +383,16 @@ func (c *Client) Fetch(ctx context.Context) (string, []MR, error) {
 		return "", nil, err
 	}
 
+	_, assigned, err := c.list(ctx, "assignedMergeRequests")
+	if err != nil {
+		return "", nil, err
+	}
+
 	seen := map[string]bool{}
 
 	var out []MR
 
-	for _, mr := range append(authored, reviewing...) {
+	for _, mr := range slices.Concat(authored, reviewing, assigned) {
 		if seen[mr.Key()] {
 			continue
 		}
@@ -635,6 +645,10 @@ func (c *Client) convert(w wireMR, stateKnown bool) MR {
 
 	if w.HeadPipeline != nil {
 		mr.Pipeline = strings.ToLower(w.HeadPipeline.Status)
+	}
+
+	for _, a := range w.Assignees.Nodes {
+		mr.Assignees = append(mr.Assignees, a.Username)
 	}
 
 	for _, r := range w.Reviewers.Nodes {
