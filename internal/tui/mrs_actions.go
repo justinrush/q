@@ -177,11 +177,12 @@ func (a *App) saveGitLab(inst GitLabInstance) tea.Cmd {
 	}
 }
 
-// openURL opens url in the default browser without waiting for it.
+// openURL opens url in the default browser without waiting for it. It serves
+// both MR links and notifications, whose URLs the daemon admits only as http(s).
 func openURL(url string) tea.Cmd {
 	return func() tea.Msg {
 		if url == "" {
-			return toastMsg{text: "this merge request has no URL", err: true}
+			return toastMsg{text: "nothing to open: no URL", err: true}
 		}
 
 		opener := "xdg-open"

@@ -43,6 +43,7 @@ const (
 	tabOperations
 	tabMRs
 	tabTemplates
+	tabNotifications
 	tabCount
 )
 
@@ -116,10 +117,15 @@ type App struct {
 	operations *Operations
 	mrs        *MRBoard
 	templates  *Templates
-	active     tab
+	// notifications is the notification list and its tab.
+	notifications *Notifications
+	active        tab
 
 	modal modal
 	toast toast
+	// popQueue holds the ids of notifications waiting to pop up, oldest first.
+	// drainPopups shows them one at a time, only while no other modal is open.
+	popQueue []string
 
 	snapshot mission.Snapshot
 	// remote is the state of the pairing with another q, zero when there is none.
@@ -162,7 +168,7 @@ func New(c *api.Client, opts Options) *App {
 	board.SetHorizontal(opts.Horizontal)
 	board.nestedMissions = opts.Features.NestedMissions
 
-	return &App{
+	a := &App{
 		client:      c,
 		keys:        keys.NewGlobal(),
 		opts:        opts.withDefaults(),
@@ -174,6 +180,9 @@ func New(c *api.Client, opts Options) *App {
 		lastEvent:   time.Now(),
 		reconnectIn: 500 * time.Millisecond,
 	}
+	a.notifications = NewNotifications(a.missionLabel)
+
+	return a
 }
 
 // Init implements tea.Model.
@@ -182,6 +191,7 @@ func (a *App) Init() tea.Cmd {
 		a.fetchSnapshot(),
 		a.fetchModels(),
 		a.fetchGitLab(),
+		a.fetchNotifications(),
 		a.startStream(),
 		a.listen(),
 		tea.Tick(tickInterval, func(time.Time) tea.Msg { return tickMsg{} }),
@@ -220,9 +230,22 @@ type (
 
 // Update implements tea.Model.
 //
+// Every message passes the notification gate afterwards, so a queued
+// notification pops up as soon as, and only once, no other modal is open.
+func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	model, cmd := a.route(msg)
+	if popup := a.drainPopups(); popup != nil {
+		cmd = tea.Batch(cmd, popup)
+	}
+
+	return model, cmd
+}
+
+// route dispatches one message.
+//
 // It is deliberately a short router. Every branch delegates, which is what keeps this
 // method readable as the number of message types grows.
-func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (a *App) route(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
 	case tea.WindowSizeMsg:
 		a.resize(m)
@@ -285,6 +308,7 @@ func (a *App) resize(msg tea.WindowSizeMsg) {
 	a.operations.SetSize(msg.Width, inner)
 	a.mrs.SetSize(msg.Width, inner)
 	a.templates.SetSize(msg.Width, inner)
+	a.notifications.SetSize(msg.Width, inner)
 }
 
 // handleKey routes a keypress: modals first, then globals, then the active view.
@@ -309,6 +333,8 @@ func (a *App) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return a.mrs.Update(msg)
 	case tabTemplates:
 		return a.templates.Update(msg)
+	case tabNotifications:
+		return a.notifications.Update(msg)
 	default:
 		return a.operations.Update(msg)
 	}
@@ -361,6 +387,8 @@ func (a *App) handleMouse(msg tea.MouseMsg) tea.Cmd {
 			return a.mrs.HandleMouse(msg, bodyX, bodyY)
 		case tabTemplates:
 			return a.templates.HandleMouse(msg, bodyX, bodyY)
+		case tabNotifications:
+			return a.notifications.HandleMouse(msg, bodyX, bodyY)
 		default:
 			return a.operations.HandleMouse(msg, bodyX, bodyY)
 		}
@@ -403,6 +431,10 @@ func (a *App) handleGlobalKey(msg tea.KeyMsg) (tea.Cmd, bool) {
 		return nil, true
 	case key.Matches(msg, a.keys.Templates):
 		a.active = tabTemplates
+
+		return nil, true
+	case key.Matches(msg, a.keys.Notices):
+		a.active = tabNotifications
 
 		return nil, true
 	case key.Matches(msg, a.keys.Refresh):
@@ -559,6 +591,8 @@ func (a *App) View() string {
 		body = a.mrs.View()
 	case tabTemplates:
 		body = a.templates.View()
+	case tabNotifications:
+		body = a.notifications.View()
 	default:
 		body = a.board.View()
 	}
@@ -721,6 +755,8 @@ func (a *App) footer() string {
 		bindings = a.mrs.Help()
 	case tabTemplates:
 		bindings = a.templates.Help()
+	case tabNotifications:
+		bindings = a.notifications.Help()
 	default:
 		bindings = a.operations.Help()
 	}
@@ -752,6 +788,7 @@ func (a *App) helpBody() string {
 		{"operations", keys.NewOperations().FullHelp()},
 		{"merge requests", keys.NewMRs().FullHelp()},
 		{"templates", keys.NewTemplates().FullHelp()},
+		{"notifications", keys.NewNotifications().FullHelp()},
 		{"forms", keys.NewForm().FullHelp()},
 	}
 
@@ -792,7 +829,7 @@ func (a *App) helpBody() string {
 
 // tabTitles lists the tab labels in tab order.
 func (a *App) tabTitles() []string {
-	return []string{a.board.Title(), a.operations.Title(), a.mrs.Title(), a.templates.Title()}
+	return []string{a.board.Title(), a.operations.Title(), a.mrs.Title(), a.templates.Title(), a.notifications.Title()}
 }
 
 // currentOperationID returns the operation to preselect in a new-mission form.

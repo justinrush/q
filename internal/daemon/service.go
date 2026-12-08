@@ -13,6 +13,7 @@ import (
 	"github.com/justinrush/q/internal/api"
 	"github.com/justinrush/q/internal/memory"
 	"github.com/justinrush/q/internal/mission"
+	"github.com/justinrush/q/internal/notify"
 	"github.com/justinrush/q/internal/paths"
 )
 
@@ -34,6 +35,7 @@ var (
 // live missions cannot be deleted) are unit-testable without a server or a git tree.
 type Service struct {
 	memory            *memory.Store
+	notify            *notify.Store
 	captureOnFinish   bool
 	nestedMissions    bool
 	peerNestedSupport atomic.Bool

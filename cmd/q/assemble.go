@@ -21,6 +21,7 @@ import (
 	"github.com/justinrush/q/internal/launch"
 	"github.com/justinrush/q/internal/memory"
 	"github.com/justinrush/q/internal/mission"
+	"github.com/justinrush/q/internal/notify"
 	"github.com/justinrush/q/internal/opencode"
 	"github.com/justinrush/q/internal/paths"
 	"github.com/justinrush/q/internal/power"
@@ -57,10 +58,15 @@ func assembleService(
 	if err != nil {
 		return nil, nil, err
 	}
+	notifications, err := notify.Open(filepath.Join(dirs.Data, "notifications.json"))
+	if err != nil {
+		return nil, nil, err
+	}
 	hub := daemon.NewHub()
 
 	opts := []daemon.Option{
 		daemon.WithMemory(memories, s.Features.Memory),
+		daemon.WithNotify(notifications),
 		daemon.WithNestedMissions(s.Features.NestedMissions),
 		daemon.WithLogger(logger),
 		daemon.WithClock(time.Now),

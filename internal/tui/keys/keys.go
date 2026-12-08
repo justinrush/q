@@ -19,6 +19,7 @@ type Global struct {
 	Operations key.Binding
 	MRs        key.Binding
 	Templates  key.Binding
+	Notices    key.Binding
 	Refresh    key.Binding
 	Help       key.Binding
 	Features   key.Binding
@@ -34,6 +35,7 @@ func NewGlobal() Global {
 		Operations: key.NewBinding(key.WithKeys("T"), key.WithHelp("T", "operations")),
 		MRs:        key.NewBinding(key.WithKeys("M"), key.WithHelp("M", "merge requests")),
 		Templates:  key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "prompt templates")),
+		Notices:    key.NewBinding(key.WithKeys("!"), key.WithHelp("!", "notifications")),
 		Refresh:    key.NewBinding(key.WithKeys("R"), key.WithHelp("R", "refresh")),
 		Features:   key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "features")),
 		Help:       key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "help")),
@@ -48,7 +50,7 @@ func (g Global) ShortHelp() []key.Binding {
 
 // FullHelp implements help.KeyMap.
 func (g Global) FullHelp() [][]key.Binding {
-	return [][]key.Binding{{g.NextTab, g.Board, g.Operations, g.MRs, g.Templates}, {g.Refresh, g.Features, g.Help, g.Quit}}
+	return [][]key.Binding{{g.NextTab, g.Board, g.Operations, g.MRs, g.Templates, g.Notices}, {g.Refresh, g.Features, g.Help, g.Quit}}
 }
 
 // Board bindings, available on the kanban view.
@@ -246,6 +248,42 @@ func (m MRs) FullHelp() [][]key.Binding {
 	}
 }
 
+// Notifications bindings, available on the notification list.
+type Notifications struct {
+	Up     key.Binding
+	Down   key.Binding
+	First  key.Binding
+	Last   key.Binding
+	Run    key.Binding
+	Show   key.Binding
+	Ack    key.Binding
+	AckAll key.Binding
+}
+
+// NewNotifications returns the notification-list bindings.
+func NewNotifications() Notifications {
+	return Notifications{
+		Up:     key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "up")),
+		Down:   key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "down")),
+		First:  key.NewBinding(key.WithKeys("g"), key.WithHelp("g/G", "newest/oldest")),
+		Last:   key.NewBinding(key.WithKeys("G")),
+		Run:    key.NewBinding(key.WithKeys("enter", "o"), key.WithHelp("enter", "run action")),
+		Show:   key.NewBinding(key.WithKeys("v", " "), key.WithHelp("v", "show")),
+		Ack:    key.NewBinding(key.WithKeys("a", "d", "x"), key.WithHelp("a", "ack")),
+		AckAll: key.NewBinding(key.WithKeys("A"), key.WithHelp("A", "ack all")),
+	}
+}
+
+// ShortHelp implements help.KeyMap.
+func (n Notifications) ShortHelp() []key.Binding {
+	return []key.Binding{n.Down, n.Run, n.Show, n.Ack, n.AckAll}
+}
+
+// FullHelp implements help.KeyMap.
+func (n Notifications) FullHelp() [][]key.Binding {
+	return [][]key.Binding{{n.Up, n.Down, n.First}, {n.Run, n.Show, n.Ack, n.AckAll}}
+}
+
 // Templates bindings, available on the prompt template view.
 type Templates struct {
 	Up     key.Binding
@@ -348,18 +386,19 @@ func All() []key.Binding {
 	operations := NewOperations()
 	mrs := NewMRs()
 	templates := NewTemplates()
+	notifications := NewNotifications()
 	form := NewForm()
 
 	var out []key.Binding
 
-	for _, group := range [][][]key.Binding{global.FullHelp(), board.FullHelp(), operations.FullHelp(), mrs.FullHelp(), templates.FullHelp(), form.FullHelp()} {
+	for _, group := range [][][]key.Binding{global.FullHelp(), board.FullHelp(), operations.FullHelp(), mrs.FullHelp(), templates.FullHelp(), notifications.FullHelp(), form.FullHelp()} {
 		for _, row := range group {
 			out = append(out, row...)
 		}
 	}
 
 	// Bindings absent from the help groups still count as bindings.
-	out = append(out, global.PrevTab, board.MoveRight, board.ReorderDn, board.Last, board.Clear, mrs.Last, form.Newline)
+	out = append(out, global.PrevTab, board.MoveRight, board.ReorderDn, board.Last, board.Clear, mrs.Last, notifications.Last, form.Newline)
 
 	return out
 }

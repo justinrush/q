@@ -218,6 +218,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("DELETE /v1/remote", s.handleRemoteForget)
 
 	s.memoryRoutes(mux)
+	s.notifyRoutes(mux)
 	return s.guard(mux)
 }
 
