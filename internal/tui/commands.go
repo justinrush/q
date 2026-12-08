@@ -134,7 +134,11 @@ func (a *App) applyEvent(event api.Event) tea.Cmd {
 
 		// Every connection opens with a snapshot, and the MR board is not part
 		// of it, so a reconnect re-reads the board for anything it missed.
-		return tea.Batch(a.applySnapshot(a.snapshot), a.fetchGitLab())
+		// Notifications are not part of it either, and any raised while the
+		// stream was down still have to pop up.
+		return tea.Batch(a.applySnapshot(a.snapshot), a.fetchGitLab(), a.fetchNotifications())
+	case api.EventNotification:
+		return a.applyNotificationEvent(event)
 	case api.EventGitLab:
 		var state api.GitLabState
 		if err := event.Decode(&state); err != nil {

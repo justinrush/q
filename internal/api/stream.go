@@ -23,6 +23,9 @@ const (
 	EventRemote = "remote"
 	// EventGitLab carries the whole MR board whenever an instance refreshes.
 	EventGitLab = "gitlab"
+	// EventNotification carries one notification added or seen, or the ids of
+	// those acked away.
+	EventNotification = "notification"
 	// EventPing is a heartbeat, so a client can notice a socket that has died
 	// without the far end telling it.
 	EventPing = "ping"

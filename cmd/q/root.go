@@ -48,6 +48,7 @@ func BuildRootCommand() *cobra.Command {
 		buildOpenSubcommand(),
 		buildMissionSubcommand(),
 		buildMemorySubcommand(),
+		buildNotifySubcommand(),
 		buildModelsSubcommand(),
 		buildOperationSubcommand(),
 		buildTUISubcommand(),

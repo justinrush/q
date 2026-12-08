@@ -25,11 +25,12 @@ func TestNoBindingUsesAKeyTmuxIntercepts(t *testing.T) {
 // Two bindings answering the same key means one of them silently loses.
 func TestNoKeyIsBoundTwiceWithinAView(t *testing.T) {
 	views := map[string][][]key.Binding{
-		"global":     NewGlobal().FullHelp(),
-		"board":      NewBoard().FullHelp(),
-		"operations": NewOperations().FullHelp(),
-		"templates":  NewTemplates().FullHelp(),
-		"form":       NewForm().FullHelp(),
+		"global":        NewGlobal().FullHelp(),
+		"board":         NewBoard().FullHelp(),
+		"operations":    NewOperations().FullHelp(),
+		"templates":     NewTemplates().FullHelp(),
+		"notifications": NewNotifications().FullHelp(),
+		"form":          NewForm().FullHelp(),
 	}
 
 	for name, groups := range views {
@@ -53,11 +54,12 @@ func TestNoKeyIsBoundTwiceWithinAView(t *testing.T) {
 // has no way to discover it.
 func TestHelpGroupsDescribeTheirBindings(t *testing.T) {
 	views := map[string][][]key.Binding{
-		"global":     NewGlobal().FullHelp(),
-		"board":      NewBoard().FullHelp(),
-		"operations": NewOperations().FullHelp(),
-		"templates":  NewTemplates().FullHelp(),
-		"form":       NewForm().FullHelp(),
+		"global":        NewGlobal().FullHelp(),
+		"board":         NewBoard().FullHelp(),
+		"operations":    NewOperations().FullHelp(),
+		"templates":     NewTemplates().FullHelp(),
+		"notifications": NewNotifications().FullHelp(),
+		"form":          NewForm().FullHelp(),
 	}
 
 	for name, groups := range views {
