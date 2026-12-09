@@ -25,5 +25,8 @@ func (a *Agent) Args(inv mission.Invocation) []string {
 	if inv.Model != "" {
 		args = append(args, "--model", mission.ShellQuote(inv.Model))
 	}
+	if inv.Effort != "" {
+		args = append(args, "--reasoning-effort", mission.ShellQuote(inv.Effort))
+	}
 	return append(args, "--interactive", mission.PromptArg)
 }

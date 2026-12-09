@@ -73,6 +73,10 @@ func toolOptionsFor(s settings) toolOptions {
 		overrides[toolAgy] = bin
 	}
 
+	if bin := s.Agents.Copilot.Bin; bin != "" {
+		overrides[toolCopilot] = bin
+	}
+
 	if bin := s.Agents.Opencode.Bin; bin != "" {
 		overrides[toolOpencode] = bin
 	}

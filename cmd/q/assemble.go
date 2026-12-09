@@ -310,7 +310,7 @@ func agentsFor(s settings) []mission.Agent {
 
 	bin, err := resolveTool(s, toolCopilot)
 	if err == nil {
-		agents = append(agents, &copilot.Agent{Binary: bin})
+		agents = append(agents, &copilot.Agent{Binary: bin, ExtraArgs: s.Agents.Copilot.Args})
 	}
 	return agents
 }
@@ -391,6 +391,10 @@ func probersFor(s settings, run runner.OS, version string) []mission.ModelProber
 		probers = append(probers, withOverrides(opencode.NewProber(bin, run, fallback), s.Agents.Opencode))
 	}
 
+	_, err := resolveTool(s, toolCopilot)
+	if err == nil {
+		probers = append(probers, withOverrides(copilot.Models(s.Agents.Copilot.Models), s.Agents.Copilot))
+	}
 	return probers
 }
 

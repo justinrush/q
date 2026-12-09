@@ -136,6 +136,7 @@ type agentsSettings struct {
 	Claude   agentSettings
 	Codex    codexSettings
 	Agy      agentSettings
+	Copilot  agentSettings
 	Opencode agentSettings
 	// ModelRefresh is how often the daemon re-asks each agent which models it
 	// offers. Zero means the daemon's own default.
