@@ -8,11 +8,9 @@ type Agent struct {
 	ExtraArgs []string
 }
 
-func (*Agent) Tool() mission.Tool                                       { return mission.ToolCopilot }
-func (a *Agent) Bin() string                                            { return a.Binary }
-func (*Agent) Prologue(mission.Invocation) string                       { return "" }
-func (*Agent) Artifacts(mission.Invocation) ([]mission.Artifact, error) { return nil, nil }
-func (*Agent) HookEvents() []string                                     { return nil }
+func (*Agent) Tool() mission.Tool                 { return mission.ToolCopilot }
+func (a *Agent) Bin() string                      { return a.Binary }
+func (*Agent) Prologue(mission.Invocation) string { return "" }
 
 func (a *Agent) Args(inv mission.Invocation) []string {
 	args := mission.ShellQuoteAll(a.ExtraArgs)

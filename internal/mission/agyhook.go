@@ -10,6 +10,23 @@ import (
 // persisted and spooled events use the same state machine.
 func ParseToolHookEventBytes(tool Tool, data []byte, event string) (HookEvent, error) {
 	switch tool {
+	case ToolCopilot:
+		// PermissionRequest uses Copilot's native camelCase fields even when
+		// the other handlers opt into Claude-compatible event names.
+		ev, err := ParseHookEventBytes(data, event)
+		if err != nil || event != EventPermissionRequest {
+			return ev, err
+		}
+		var permission struct {
+			SessionID string `json:"sessionId"`
+			ToolName  string `json:"toolName"`
+		}
+		err = json.Unmarshal(data, &permission)
+		if err != nil {
+			return HookEvent{}, err
+		}
+		ev.SessionID, ev.ToolName = permission.SessionID, permission.ToolName
+		return ev, nil
 	case ToolAgy:
 		return parseAgyHook(data, event)
 	case ToolOpencode:
