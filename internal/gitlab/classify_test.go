@@ -138,12 +138,36 @@ func TestClassify(t *testing.T) {
 				Discussions: []Discussion{thread(false, me, "alice")},
 			},
 		},
-		"any open thread ending with the author is pqa waiting": {
-			listed: true, want: LanePQAWaiting,
+		"author answering someone else's thread is pqa done": {
+			listed: true, want: LanePQADone,
 			mr: MR{
 				Author: "alice", ReviewStateKnown: true,
 				Reviewers:   []Reviewer{{Username: me, State: ReviewReviewed}},
 				Discussions: []Discussion{thread(false, me), thread(false, "bob", "alice")},
+			},
+		},
+		"only a bot's open threads is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
+			mr: MR{
+				Author: "alice", Assignees: []string{"alice"}, ReviewStateKnown: true,
+				Reviewers:   []Reviewer{{Username: me, State: ReviewUnreviewed}},
+				Discussions: []Discussion{thread(false, "d11-bot"), thread(false, "d11-bot")},
+			},
+		},
+		"only another reviewer's open thread is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
+			mr: MR{
+				Author: "alice", ReviewStateKnown: true,
+				Reviewers:   []Reviewer{{Username: me, State: ReviewUnreviewed}, {Username: "bob"}},
+				Discussions: []Discussion{thread(false, "bob")},
+			},
+		},
+		"author answering another reviewer before I review is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
+			mr: MR{
+				Author: "alice", ReviewStateKnown: true,
+				Reviewers:   []Reviewer{{Username: me, State: ReviewUnreviewed}, {Username: "bob"}},
+				Discussions: []Discussion{thread(false, "bob", "alice")},
 			},
 		},
 		"approved is pqa done": {
