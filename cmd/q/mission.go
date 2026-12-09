@@ -193,7 +193,7 @@ func buildMissionAddSubcommand() *cobra.Command {
 			"(default: $Q_MISSION_ID when set)")
 	cmd.Flags().StringVar(&prompt, "prompt", "", "What the agent should do (required)")
 	cmd.Flags().StringVar(&tool, "tool", "",
-		"Agent to run: claude, codex, agy, or opencode. Defaults to claude, or to the agent "+
+		"Agent to run: claude, codex, agy, opencode, or copilot. Defaults to claude, or to the agent "+
 			"this mission inherits when --from is used")
 	cmd.Flags().StringVar(&model, "model", "",
 		"Model to run on; defaults to the agent's own (see q models)")
@@ -284,7 +284,7 @@ func buildMissionReviewSubcommand() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&tool, "tool", "",
-		"Agent that reviews: claude, codex, agy, or opencode (default: review.tool from the config file)")
+		"Agent that reviews: claude, codex, agy, opencode, or copilot (default: review.tool from the config file)")
 	cmd.Flags().StringVar(&model, "model", "",
 		"Model to review with; defaults to the reviewer's own (see q models)")
 	cmd.Flags().StringVar(&effort, "effort", "",
