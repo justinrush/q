@@ -250,8 +250,8 @@ it to add an instance. That writes the config and restarts the daemon.
 | DEV: Draft | your MRs that are drafts |
 | DEV: Waiting | your MRs with no action due from you, such as MRs awaiting review. A card says `no reviewer` when nobody is assigned |
 | DEV: Waiting on me | your MRs that need a reply or changes, or that GitLab reports as fully approved and mergeable |
-| PQA: Waiting on me | MRs you review and have yet to approve, with either no unresolved review threads or an unresolved thread where the author or an assignee other than you commented last |
-| PQA: Waiting on Dev | MRs you approved, or MRs with unresolved review threads where every thread ends with a comment from you or another non-developer |
+| PQA: Waiting on me | MRs you review and have yet to approve, with either no unresolved thread you have commented in or one where the author or an assignee other than you commented last. Threads you never wrote in, such as a bot's findings, are ignored |
+| PQA: Waiting on Dev | MRs you approved, or MRs with unresolved threads you have commented in where none ends with a comment from the author or an assignee other than you |
 
 Drafts by other people are left off. The DEV lanes use GitLab's review state
 to detect requests for changes when the server reports them. Cards move

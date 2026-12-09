@@ -15,10 +15,11 @@ package gitlab
 //   - waiting: anything else, including a pending reviewer or no reviewer.
 //
 // MRs me reviews:
-//   - pqa:done: me has approved, or there are unresolved threads and none
-//     ends with a comment from the developer.
-//   - pqa:waiting: me has not approved and either there are no unresolved
-//     threads or the developer commented last in one.
+//   - pqa:done: me has approved, or me is in unresolved threads and none of
+//     them ends with a comment from the developer.
+//   - pqa:waiting: me has not approved and either me is in no unresolved
+//     thread or the developer commented last in one me is in. Threads me
+//     never wrote in, such as a bot's review findings, are ignored.
 func Classify(me string, mr MR) (Lane, bool) {
 	if me == "" {
 		return "", false
@@ -70,10 +71,13 @@ func classifyReview(me string, mr MR) Lane {
 		return LanePQADone
 	}
 
+	// Only threads me took part in count: a bot's or another reviewer's open
+	// threads say nothing about whether me has reviewed, and a developer's
+	// reply in one of them is not addressed to me.
 	hasOpenThread := false
 
 	for _, d := range mr.Discussions {
-		if !d.Open() {
+		if !d.Open() || !d.Has(me) {
 			continue
 		}
 
