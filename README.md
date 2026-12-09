@@ -268,6 +268,7 @@ recently updated MR first, and each repo gets its own stripe color.
 | `d` | mark it draft, after asking |
 | `r` | refresh now |
 | `i` | refresh stats: last, average, p50, p95, and max duration over the last fifty refreshes, failures, and the last error |
+| `z` | collapse the focused lane to a narrow strip, giving its width to the others; `z` again expands it. Card actions do nothing on a collapsed lane |
 | `/` | type to find a repo on the board, then select with Enter. Esc cancels the picker or clears the active filter from the board |
 
 The line above the lanes shows each instance's interval, last refresh time, and

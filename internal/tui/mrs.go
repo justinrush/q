@@ -19,6 +19,10 @@ import (
 // mrCardHeight is four body lines, two border lines, and the instance stripe.
 const mrCardHeight = 4 + 2 + 1
 
+// collapsedMRLaneWidth is the width of a lane folded away with z: enough for
+// its count and a few letters of its label.
+const collapsedMRLaneWidth = 6
+
 // MRBoard is the merge request kanban.
 //
 // It only shows what the daemon reports: the lanes are decided by
@@ -35,6 +39,9 @@ type MRBoard struct {
 	lane   int
 	cursor []int
 	scroll []int
+	// collapsed marks the lanes folded down to a narrow strip, so the others
+	// get their width.
+	collapsed []bool
 	// selected is the key of the selected MR, so a refresh that reorders a lane
 	// keeps the cursor on the same card.
 	selected string
@@ -76,6 +83,7 @@ func NewMRBoard() *MRBoard {
 		lanes:         make([][]gitlab.MR, len(gitlab.Lanes)),
 		cursor:        make([]int, len(gitlab.Lanes)),
 		scroll:        make([]int, len(gitlab.Lanes)),
+		collapsed:     make([]bool, len(gitlab.Lanes)),
 		colors:        map[string]int{},
 		lastClickLane: -1,
 		lastClickIdx:  -1,
@@ -102,6 +110,7 @@ var mrActions = map[string]func(*MRBoard) tea.Cmd{
 	"a":         func(*MRBoard) tea.Cmd { return emit(addGitLabMsg{}) },
 	"r":         func(*MRBoard) tea.Cmd { return emit(refreshGitLabMsg{}) },
 	"i":         func(*MRBoard) tea.Cmd { return emit(gitlabStatsMsg{}) },
+	"z":         (*MRBoard).toggleCollapse,
 	"/":         func(*MRBoard) tea.Cmd { return emit(mrFilterPromptMsg{}) },
 	keyEsc:      (*MRBoard).clearFilter,
 }
@@ -316,6 +325,12 @@ func (m *MRBoard) HandleMouse(msg tea.MouseMsg, x, y int) tea.Cmd {
 		return nil
 	}
 
+	if m.laneCollapsed(lane) {
+		m.lane = lane
+
+		return nil
+	}
+
 	idx := m.scroll[lane] + row/mrCardHeight
 	if idx < len(m.lanes[lane]) {
 		m.lane = lane
@@ -343,10 +358,11 @@ func (m *MRBoard) registerClick(lane, idx int) tea.Cmd {
 	return nil
 }
 
-// Selected returns the selected MR.
+// Selected returns the selected MR. A collapsed lane has none, so no action
+// lands on a card that cannot be seen.
 func (m *MRBoard) Selected() (gitlab.MR, bool) {
 	cards := m.lanes[m.lane]
-	if len(cards) == 0 {
+	if len(cards) == 0 || m.laneCollapsed(m.lane) {
 		return gitlab.MR{}, false
 	}
 
@@ -387,6 +403,19 @@ func (m *MRBoard) ensureVisible() {
 			m.scroll[i] = m.cursor[i] - visible + 1
 		}
 	}
+}
+
+// toggleCollapse folds the focused lane to a narrow strip, or opens it again.
+func (m *MRBoard) toggleCollapse() tea.Cmd {
+	m.collapsed[m.lane] = !m.collapsed[m.lane]
+
+	return nil
+}
+
+// laneCollapsed reports that a lane is drawn folded. Focus mode shows one lane
+// at a time, so there it always shows the cards.
+func (m *MRBoard) laneCollapsed(lane int) bool {
+	return m.collapsed[lane] && !m.focusMode()
 }
 
 func (m *MRBoard) focusPrevLane() tea.Cmd {
@@ -463,15 +492,34 @@ func (m *MRBoard) draftMR() tea.Cmd {
 // focusMode reports that the terminal is too narrow for five columns.
 func (m *MRBoard) focusMode() bool { return m.width < focusModeBelow }
 
-// laneWidths shares the width evenly between the lanes.
+// laneWidths gives each collapsed lane a narrow strip and shares the rest
+// evenly between the open lanes.
 func (m *MRBoard) laneWidths() []int {
 	n := len(gitlab.Lanes)
 	available := m.width - (n-1)*laneGap
-	each := max(available/n, MinCardWidth)
-	remainder := max(available-each*n, 0)
+	open := n
+
+	for i := range n {
+		if m.laneCollapsed(i) {
+			available -= collapsedMRLaneWidth
+			open--
+		}
+	}
+
+	each, remainder := 0, 0
+	if open > 0 {
+		each = max(available/open, MinCardWidth)
+		remainder = max(available-each*open, 0)
+	}
 
 	widths := make([]int, n)
 	for i := range widths {
+		if m.laneCollapsed(i) {
+			widths[i] = collapsedMRLaneWidth
+
+			continue
+		}
+
 		widths[i] = each
 
 		if remainder > 0 {
@@ -530,10 +578,28 @@ func (m *MRBoard) renderLane(lane, width int) string {
 		style = styles.LaneHeaderFocused
 	}
 
+	if m.laneCollapsed(lane) {
+		return lipgloss.NewStyle().Width(width).Render(lipgloss.JoinVertical(lipgloss.Left,
+			style.Render(styles.Truncate(fmt.Sprintf("▸%d", len(m.lanes[lane])), width)),
+			m.renderCollapsedLabel(lane, width)))
+	}
+
 	label := fmt.Sprintf("%s %d", mrLaneLabels[gitlab.Lanes[lane]], len(m.lanes[lane]))
 
 	return lipgloss.NewStyle().Width(width).Render(lipgloss.JoinVertical(lipgloss.Left,
 		style.Render(styles.Truncate(label, width)), m.renderCards(lane, width)))
+}
+
+// renderCollapsedLabel writes a folded lane's label one word per line.
+func (m *MRBoard) renderCollapsedLabel(lane, width int) string {
+	words := strings.Fields(mrLaneLabels[gitlab.Lanes[lane]])
+	lines := make([]string, 0, len(words))
+
+	for _, w := range words {
+		lines = append(lines, styles.CardDetail.Render(styles.Truncate(w, width)))
+	}
+
+	return strings.Join(lines, "\n")
 }
 
 func (m *MRBoard) renderCards(lane, width int) string {

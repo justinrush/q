@@ -727,3 +727,53 @@ func TestTemplateFormEditsTheAgent(t *testing.T) {
 		t.Fatalf("focus = %d", form.focus)
 	}
 }
+
+func TestMRBoardZTogglesTheFocusedLane(t *testing.T) {
+	view := NewMRBoard()
+	view.SetSize(160, 40)
+	view.SetState(testGitLabState(
+		testMR(1, gitlab.LaneDraft, "drafty"),
+		testMR(2, gitlab.LaneRespond, "needs answers"),
+	))
+
+	before := view.laneWidths()
+	view.Update(keyMsg("z"))
+
+	widths := view.laneWidths()
+	if widths[0] != collapsedMRLaneWidth {
+		t.Fatalf("collapsed lane width = %d, want %d", widths[0], collapsedMRLaneWidth)
+	}
+
+	if widths[1] <= before[1] {
+		t.Errorf("open lanes did not widen: %d -> %d", before[1], widths[1])
+	}
+
+	total := len(widths) - 1
+	for _, w := range widths {
+		total += w
+	}
+
+	if total != 160 {
+		t.Errorf("lanes fill %d columns, want 160", total)
+	}
+
+	out := view.View()
+	if strings.Contains(out, "drafty") || !strings.Contains(out, "▸1") {
+		t.Errorf("collapsed lane still shows its cards:\n%s", out)
+	}
+
+	// No card action reaches a card that is folded away.
+	if cmd := view.Update(keyMsg("o")); cmd != nil {
+		t.Error("o on a collapsed lane produced a command")
+	}
+
+	view.Update(keyMsg("z"))
+
+	if !strings.Contains(view.View(), "drafty") {
+		t.Error("z did not expand the lane again")
+	}
+
+	if !reflect.DeepEqual(view.laneWidths(), before) {
+		t.Errorf("widths after expanding = %v, want %v", view.laneWidths(), before)
+	}
+}
