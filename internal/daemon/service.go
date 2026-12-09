@@ -34,10 +34,10 @@ var (
 // (a mission starts in briefing, a codex mission cannot use plan mode, an operation with
 // live missions cannot be deleted) are unit-testable without a server or a git tree.
 type Service struct {
-	memory            *memory.Store
-	notify            *notify.Store
+	memory *memory.Store
+	notify *notify.Store
 	// loadWatches reads the MR board watches; nil when none are configured.
-	loadWatches func() (WatchConfig, error)
+	loadWatches       func() (WatchConfig, error)
 	captureOnFinish   bool
 	nestedMissions    bool
 	peerNestedSupport atomic.Bool
