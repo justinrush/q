@@ -67,6 +67,7 @@ func assembleService(
 	opts := []daemon.Option{
 		daemon.WithMemory(memories, s.Features.Memory),
 		daemon.WithNotify(notifications),
+		daemon.WithWatches(loadWatches),
 		daemon.WithNestedMissions(s.Features.NestedMissions),
 		daemon.WithLogger(logger),
 		daemon.WithClock(time.Now),

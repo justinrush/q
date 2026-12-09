@@ -10,6 +10,7 @@ import (
 	"github.com/justinrush/q/internal/daemon"
 	"github.com/justinrush/q/internal/k8s"
 	"github.com/justinrush/q/internal/remote"
+	"github.com/justinrush/q/internal/watch"
 )
 
 // settings is the complete set of resolved options.
@@ -33,6 +34,8 @@ type settings struct {
 	GitLab   gitlabSettings
 	// Templates are the prompt templates the MR board offers, in order.
 	Templates []templateConfig
+	// Watches start missions from templates when the MR board changes.
+	Watches []watch.Watch
 	// Tools maps a tool name ("git", "tmux", "codex", …) to an absolute path,
 	// overriding both PATH lookup and the built-in fallbacks.
 	Tools    map[string]string

@@ -137,6 +137,10 @@ type Mission struct {
 	// session, and card. What it lacks is worktrees of its own, because the
 	// thing it reads is the reviewed mission's, uncommitted changes included.
 	ReviewOf MissionID `json:"reviewOf,omitempty" q:"spec"`
+	// Trigger records what started this mission when it was not a person, e.g.
+	// a watch on the MR board. A watch reads it to avoid starting a second
+	// mission on an MR while the first is still open.
+	Trigger string `json:"trigger,omitempty" q:"spec"`
 	// ParentMissionID identifies a child using its parent's worktrees.
 	SiblingOrder    int                  `json:"siblingOrder,omitempty" q:"spec"`
 	ParentMissionID MissionID            `json:"parentMissionId,omitempty" q:"spec"`

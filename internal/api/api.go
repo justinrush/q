@@ -127,6 +127,9 @@ type CreateMissionRequest struct {
 	// Pin names the host the mission must run on: "local", "remote", or a
 	// host's name or id. Empty leaves the choice to q.
 	Pin string `json:"pin,omitempty"`
+	// Trigger records what started the mission when it was not a person; see
+	// mission.Mission.Trigger.
+	Trigger string `json:"trigger,omitempty"`
 }
 
 // TakeMissionRequest brings a mission to this host.
