@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/justinrush/q/internal/api"
+	"github.com/justinrush/q/internal/git"
 	"github.com/justinrush/q/internal/gitlab"
 	"github.com/justinrush/q/internal/mission"
 )
@@ -495,7 +496,7 @@ func TestMRMissionPicksATemplate(t *testing.T) {
 
 func TestTemplateFormValidates(t *testing.T) {
 	all := []PromptTemplate{{Name: "review", Prompt: "x"}, {Name: "fix", Prompt: "y"}}
-	form := newTemplateForm(-1, PromptTemplate{}, all)
+	form := newTemplateForm(-1, PromptTemplate{}, all, git.ScanOptions{})
 
 	submit := func() (modal, tea.Cmd) { return form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}) }
 
@@ -517,7 +518,7 @@ func TestTemplateFormValidates(t *testing.T) {
 	}
 
 	// Editing a template may keep its own name.
-	form = newTemplateForm(0, all[0], all)
+	form = newTemplateForm(0, all[0], all, git.ScanOptions{})
 
 	next, cmd := submit()
 	if next != nil || cmd == nil {

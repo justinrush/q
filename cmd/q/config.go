@@ -73,7 +73,7 @@ type fileConfig struct {
 	Review       *reviewConfig       `json:"review,omitempty"`
 	Remote       *remoteConfig       `json:"remote,omitempty"`
 	GitLab       *gitlabConfig       `json:"gitlab,omitempty"`
-	// Templates are the prompt templates offered for a mission on an MR.
+	// Templates are the prompt templates offered when creating a mission.
 	Templates []templateConfig `json:"templates,omitempty"`
 	// Tools maps a tool name to an absolute path, e.g. {"tmux": "/usr/bin/tmux"}.
 	Tools    map[string]string `json:"tools,omitempty"`
@@ -91,6 +91,9 @@ type reviewConfig struct {
 type templateConfig struct {
 	Name   string `json:"name"`
 	Prompt string `json:"prompt"`
+	// Repos are checkout paths a mission started from the template adds to
+	// its operation's repos.
+	Repos []string `json:"repos,omitempty"`
 }
 
 type featureFlagsConfig struct {

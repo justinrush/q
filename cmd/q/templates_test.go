@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/justinrush/q/internal/tui"
@@ -19,7 +20,7 @@ func TestSaveTemplatesRoundTrips(t *testing.T) {
 	t.Cleanup(func() { configFlag, cfg = previousFlag, previousCfg })
 	configFlag = path
 
-	want := []tui.PromptTemplate{{Name: "review", Prompt: "Review {ref}.\nLine two."}}
+	want := []tui.PromptTemplate{{Name: "review", Prompt: "Review {ref}.\nLine two.", Repos: []string{"/dev/a", "/dev/b"}}}
 	if err := saveTemplates(context.Background(), want); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +33,7 @@ func TestSaveTemplatesRoundTrips(t *testing.T) {
 	var got settings
 	applyFile(&got, file)
 
-	if templates := tuiTemplates(got.Templates); len(templates) != 1 || templates[0] != want[0] {
+	if templates := tuiTemplates(got.Templates); !reflect.DeepEqual(templates, want) {
 		t.Fatalf("templates = %+v", templates)
 	}
 

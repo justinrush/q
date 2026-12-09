@@ -110,6 +110,8 @@ type missionForm struct {
 	hosts *formHosts
 	// pin is the host field's value: one of hostChoices.
 	pin string
+	// template is the template field, offered when creating a mission.
+	template formTemplate
 }
 
 // formHosts are the two machines a mission can be pinned to.
@@ -170,6 +172,7 @@ func newReviewForm(source mission.Mission, opts Options, limits []mission.Limit,
 // missionFormFields are the form's focusable fields, in tab order.
 const (
 	fieldMissionName = iota
+	fieldMissionTemplate
 	fieldMissionOperation
 	fieldMissionTool
 	fieldMissionModel
@@ -213,6 +216,7 @@ func newMissionForm(
 		launched:         ms.Launched(),
 		reposLocked:      ms.Status != "" && ms.Status != mission.StatusBriefing,
 		models:           opts.Models,
+		template:         formTemplate{templates: opts.Templates, idx: noTemplate},
 	}
 
 	// The branch modal writes into this map directly, so it must exist even for a
@@ -281,6 +285,8 @@ func (f *missionForm) Update(msg tea.KeyMsg) (modal, tea.Cmd) {
 			f.err = err
 
 			return next, nil
+		case f.field == fieldMissionTemplate:
+			return f.showTemplatePicker(), nil
 		case f.field == fieldMissionModel && !f.launched:
 			// The whole point of the model list is choosing by typing, so enter
 			// opens it rather than cycling. There is nothing to choose until the
@@ -305,6 +311,8 @@ func (f *missionForm) updateField(msg tea.KeyMsg) (modal, tea.Cmd) {
 		f.name.Update(msg)
 	case fieldMissionPrompt:
 		f.prompt.Update(msg)
+	case fieldMissionTemplate:
+		f.cycleTemplate(msg.String())
 	case fieldMissionOperation:
 		f.cycleOperation(msg.String())
 	case fieldMissionTool:
@@ -364,6 +372,8 @@ func (f *missionForm) hidden(field int) bool {
 		return !f.plans()
 	case fieldMissionHost:
 		return !f.offersHost()
+	case fieldMissionTemplate:
+		return !f.offersTemplate()
 	default:
 		return false
 	}
@@ -786,10 +796,17 @@ func (f *missionForm) View(width, height int) string {
 		f.label("Name", fieldMissionName),
 		f.name.View(inner),
 		"",
-		f.label("Operation", fieldMissionOperation) + "  " + f.operationValue(),
-		f.label("Agent", fieldMissionTool) + "   " + f.toolValue() + f.toolWarning(),
-		f.label("Model", fieldMissionModel) + "   " + f.modelValue(),
 	}
+
+	if f.offersTemplate() {
+		rows = append(rows, f.label("Template", fieldMissionTemplate)+"   "+f.templateValue())
+	}
+
+	rows = append(rows,
+		f.label("Operation", fieldMissionOperation)+"  "+f.operationValue(),
+		f.label("Agent", fieldMissionTool)+"   "+f.toolValue()+f.toolWarning(),
+		f.label("Model", fieldMissionModel)+"   "+f.modelValue(),
+	)
 
 	if f.field == fieldMissionModel && !f.launched && len(f.modelSet().Options) > 0 {
 		rows = append(rows, styles.CardDetail.Render("  enter to choose from the full list"))
