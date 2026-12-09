@@ -97,12 +97,29 @@ func TestClassify(t *testing.T) {
 			listed: true, want: LanePQAWaiting,
 			mr: MR{Author: "alice", ReviewStateKnown: true, Reviewers: []Reviewer{{Username: me, State: ReviewUnreviewed}}},
 		},
-		"re-requested review is pqa waiting": {
+		"reviewed with only resolved threads is pqa waiting": {
 			listed: true, want: LanePQAWaiting,
 			mr: MR{
 				Author: "alice", ReviewStateKnown: true,
-				Reviewers:   []Reviewer{{Username: me, State: ReviewUnreviewed}},
+				Reviewers:   []Reviewer{{Username: me, State: ReviewReviewed}},
 				Discussions: []Discussion{thread(true, me, "alice")},
+			},
+		},
+		"unreviewed after I answered the author is pqa done": {
+			listed: true, want: LanePQADone,
+			mr: MR{
+				Author: "alice", ReviewStateKnown: true,
+				Reviewers:   []Reviewer{{Username: me, State: ReviewUnreviewed}},
+				ApprovedBy:  []string{"bob"},
+				Discussions: []Discussion{thread(false, me, "alice", me)},
+			},
+		},
+		"review started with only non-developers commenting last is pqa done": {
+			listed: true, want: LanePQADone,
+			mr: MR{
+				Author: "alice", Assignees: []string{me}, ReviewStateKnown: true,
+				Reviewers:   []Reviewer{{Username: me, State: ReviewStarted}},
+				Discussions: []Discussion{thread(false, me), thread(false, "alice", "bob"), thread(true, "alice")},
 			},
 		},
 		"reviewed is pqa done": {
@@ -121,6 +138,14 @@ func TestClassify(t *testing.T) {
 				Discussions: []Discussion{thread(false, me, "alice")},
 			},
 		},
+		"any open thread ending with the author is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
+			mr: MR{
+				Author: "alice", ReviewStateKnown: true,
+				Reviewers:   []Reviewer{{Username: me, State: ReviewReviewed}},
+				Discussions: []Discussion{thread(false, me), thread(false, "bob", "alice")},
+			},
+		},
 		"approved is pqa done": {
 			listed: true, want: LanePQADone,
 			mr: MR{Author: "alice", ReviewStateKnown: true, Reviewers: []Reviewer{{Username: me, State: ReviewApproved}}},
@@ -133,24 +158,20 @@ func TestClassify(t *testing.T) {
 				Discussions: []Discussion{thread(false, me, "alice")},
 			},
 		},
-		"fallback: approved with an open thread is pqa done": {
+		"approval list with an open thread is pqa done": {
 			listed: true, want: LanePQADone,
 			mr: MR{
 				Author: "alice", Reviewers: []Reviewer{{Username: me}}, ApprovedBy: []string{me},
 				Discussions: []Discussion{thread(false, me, "alice")},
 			},
 		},
-		"fallback: untouched is pqa waiting": {
+		"unknown review state with no threads is pqa waiting": {
 			listed: true, want: LanePQAWaiting,
 			mr: MR{Author: "alice", Reviewers: []Reviewer{{Username: me}}},
 		},
-		"fallback: commented with last word is pqa done": {
+		"unknown review state with my thread is pqa done": {
 			listed: true, want: LanePQADone,
 			mr: MR{Author: "alice", Reviewers: []Reviewer{{Username: me}}, Discussions: []Discussion{thread(false, me)}},
-		},
-		"fallback: approved is pqa done": {
-			listed: true, want: LanePQADone,
-			mr: MR{Author: "alice", Reviewers: []Reviewer{{Username: me}}, ApprovedBy: []string{me}},
 		},
 	}
 

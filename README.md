@@ -250,12 +250,12 @@ it to add an instance. That writes the config and restarts the daemon.
 | DEV: Draft | your MRs that are drafts |
 | DEV: Waiting | your MRs with no action due from you, such as MRs awaiting review. A card says `no reviewer` when nobody is assigned |
 | DEV: Waiting on me | your MRs that need a reply or changes, or that GitLab reports as fully approved and mergeable |
-| PQA: Waiting on me | someone else's MRs you review that need you: not reviewed yet, review re-requested, or the author answered one of your threads |
-| PQA: Waiting on Dev | MRs you approved, even with threads still open, or reviewed where the next move is the author's |
+| PQA: Waiting on me | MRs you review and have yet to approve, with either no unresolved review threads or an unresolved thread where the author or an assignee other than you commented last |
+| PQA: Waiting on Dev | MRs you approved, or MRs with unresolved review threads where every thread ends with a comment from you or another non-developer |
 
-Drafts by other people are left off. Lanes use each reviewer's review state
-where GitLab reports it (17.x and later); on older servers they fall back to
-reading the threads. Cards move between lanes and drop off when merged or
+Drafts by other people are left off. The DEV lanes use GitLab's review state
+to detect requests for changes when the server reports them. Cards move
+between lanes and drop off when merged or
 closed on their own, because the daemon polls each instance on its own
 interval, five minutes unless `refresh` says otherwise. Each lane lists the most
 recently updated MR first, and each repo gets its own stripe color.
