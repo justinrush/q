@@ -306,7 +306,7 @@ type wireMR struct {
 	Assignees    struct {
 		Nodes []wireUser `json:"nodes"`
 	} `json:"assignees"`
-	Project      *struct {
+	Project *struct {
 		FullPath      string `json:"fullPath"`
 		SSHURLToRepo  string `json:"sshUrlToRepo"`
 		HTTPURLToRepo string `json:"httpUrlToRepo"`
