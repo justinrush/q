@@ -284,6 +284,12 @@ add a template, `e` or `enter` to edit, and `d` to delete; in the editor
 in the repos (as in the operation form), and `ctrl+s` saves. Templates are
 written to `templates` in the config file.
 
+A template may also name the agent, model, and effort a mission started from it
+runs on (`tool`, `model`, `effort`). Choosing the template on the new-mission
+form switches the form to them, where they can still be changed, and a
+[watch](#watches) uses them as they are. Leave `tool` empty for the configured
+default agent; a model or effort needs an agent to belong to.
+
 The new-mission form (`n` on the board) has a **Template** field once any
 exist: `space` cycles through them and `enter` opens a list. Choosing one sets
 the prompt and adds the template's repos, skipping any the operation already
@@ -304,6 +310,53 @@ any other braces are left alone (outside an MR they are left as written):
 | `{project}` | the full project path |
 | `{source}`, `{target}` | the source and target branches |
 | `{author}` | the author's username |
+
+### Watches
+
+A watch starts a mission from a template on its own when something happens on
+the MRs tab. After every refresh q compares each MR with the last refresh, and
+each watch that matches a change starts a mission on that MR exactly as `n`
+would (the MR's repo, checked out on its source branch, plus the template's
+repos) and queues it, so it
+starts as soon as a slot is free. A notification says which watch fired and
+links to the mission; if the watch could not start one (no local checkout, no
+such template or operation) the notification says why and links to the MR.
+
+```json
+"templates": [
+  { "name": "pqa-feedback", "tool": "claude", "model": "opus", "effort": "high",
+    "prompt": "PQA left feedback on {ref} ({url}). Read every open thread, fix what is right, and reply to the rest." },
+  { "name": "functional-review", "tool": "codex", "effort": "high",
+    "prompt": "Review {ref}: {title}\n{url}\n\nDo a functional code review and leave findings as draft notes." }
+],
+"watches": [
+  { "name": "pqa-feedback", "event": "lane", "lane": "respond",
+    "template": "pqa-feedback", "operation": "Work" },
+  { "name": "review-requests", "event": "reviewerAdded",
+    "template": "functional-review", "operation": "Work" }
+]
+```
+
+| key | what it does |
+|---|---|
+| `name` | identifies the watch in notifications and logs. Unique |
+| `event` | `lane`: an MR enters `lane` (one of `draft`, `waiting`, `respond`, `pqa:waiting`, `pqa:done`; `respond` is *DEV: Waiting on me*, for MRs you wrote or are assigned to). `reviewerAdded`: you become a reviewer of an MR you are not the dev on, including one leaving draft with you already on it |
+| `lane` | the lane a `lane` watch waits for |
+| `from` | optionally, only fire coming from these lanes; `none` means an MR new to the board |
+| `instance`, `projects` | optionally, only MRs on this GitLab instance, or in these projects or groups (`group` matches `group/repo` and `group/sub/repo`) |
+| `template` | the [prompt template](#prompt-templates) to start from |
+| `operation` | the operation the mission belongs to, by name or id |
+| `tool`, `model`, `effort` | override the template's agent. Naming a different agent drops the template's model and effort |
+| `brief` | `true` leaves the mission in briefing for you to start instead of queuing it |
+| `disabled` | `true` keeps the watch without it firing |
+
+Watches only fire on a change: the first refresh after q starts with nothing
+cached is a baseline, and an MR already waiting on you then is left alone. A
+watch does not start a second mission on the same MR while the first is still
+open; once that one is closed, the next time the MR makes the same move starts
+a fresh one. The daemon reads `watches` and `templates` from the config file at
+every refresh, so edits take effect without a restart. On a [pair of
+machines](#two-machines), configure watches on the one that polls GitLab.
 
 ## Two machines
 
@@ -628,7 +681,8 @@ settings without writing anything.
 | `remote.witness.kubernetes` | keep the pair's claim in a Lease: `namespace` and `lease` (the same on both machines), and this machine's `kubeconfig` and `context`. Set with `q remote witness kubernetes` |
 | `remote.witness.azure` | keep it in a blob instead: `account`, `container`, `blob`, and optionally `endpoint`. Set with `q remote witness azure` |
 | `gitlab.instances` | GitLab servers for the [MRs tab](#merge-requests): `name` (the alias on cards), `url`, `refresh` (defaults to `5m`), and optionally `tokenEnv`, an environment variable holding a token to use instead of glab's |
-| `templates` | prompt templates offered when creating a mission: `name`, `prompt`, and optional `repos` (absolute checkout paths added to the operation's). Edited on the [Templates tab](#prompt-templates) |
+| `templates` | prompt templates offered when creating a mission: `name`, `prompt`, and optionally `repos` (absolute checkout paths added to the operation's), `tool`, `model`, and `effort`. Edited on the [Templates tab](#prompt-templates) |
+| `watches` | start missions from templates when an MR changes lane or you are asked to review it. See [Watches](#watches) |
 | `tui.mouse` | enable mouse support in the TUI (clicking cards, tabs, and scrolling). Defaults to `true` |
 | `tui.lanes` | the board's starting layout: `vertical` (lanes are columns) or `horizontal` (lanes are rows with cards side by side, suited to a narrow window). `v` toggles it while q runs. Defaults to `vertical` |
 | `tools` | absolute paths for `git`, `tmux`, `osascript`, … overriding `PATH` |

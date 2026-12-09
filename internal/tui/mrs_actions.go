@@ -4,8 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -13,10 +11,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/justinrush/q/internal/api"
-	"github.com/justinrush/q/internal/git"
 	"github.com/justinrush/q/internal/gitlab"
 	"github.com/justinrush/q/internal/mission"
 	"github.com/justinrush/q/internal/tui/styles"
+	"github.com/justinrush/q/internal/watch"
 )
 
 type (
@@ -290,68 +288,8 @@ func (a *App) showMRMissionForm(mr gitlab.MR, id mission.OperationID, template s
 }
 
 // missionForMR builds the mission a form should open with for an MR.
-//
-// The MR's repository is added as an extra repo only when the operation does not
-// already have it, matched by checkout path or by origin, and its worktree checks
-// out the MR's source branch so pushing it updates the MR. An MR from a fork
-// cannot be checked out from origin, so its mission branches from the target
-// instead and note says so.
 func missionForMR(mr gitlab.MR, op mission.Operation, prompt string) (mission.Mission, string, error) {
-	if mr.LocalPath == "" {
-		return mission.Mission{}, "", fmt.Errorf("no local checkout of %s under the configured repo roots", mr.Project)
-	}
-
-	origins := map[string]bool{}
-	for _, remote := range []string{mr.SSHURL, mr.HTTPURL} {
-		if remote != "" {
-			origins[git.NormalizeURL(remote)] = true
-		}
-	}
-
-	ms := mission.Mission{
-		OperationID: op.ID,
-		Name:        mrMissionName(mr),
-		Prompt:      prompt,
-	}
-
-	name := ""
-
-	for _, repo := range op.Repos {
-		if filepath.Clean(repo.Path) == filepath.Clean(mr.LocalPath) || (repo.URL != "" && origins[repo.URL]) {
-			name = repo.Name
-
-			break
-		}
-	}
-
-	if name == "" {
-		name = filepath.Base(mr.LocalPath)
-
-		for _, repo := range op.Repos {
-			if repo.Name == name {
-				return mission.Mission{}, "", fmt.Errorf(
-					"operation %s already has a repo named %s at %s; add %s to it by hand", op.Name, name, repo.Path, mr.LocalPath)
-			}
-		}
-
-		ms.ExtraRepos = []mission.Repo{{Name: name, Path: mr.LocalPath}}
-	}
-
-	if mr.Fork() {
-		ms.BaseBranches = map[string]string{name: mr.TargetBranch}
-
-		return ms, mr.Ref() + " is from a fork, so the mission branches from " + mr.TargetBranch, nil
-	}
-
-	ms.CheckoutBranches = map[string]string{name: mr.SourceBranch}
-
-	return ms, "", nil
-}
-
-// mrMissionName names a mission on an MR by its number and repository. The
-// MR's own title is left out: it often repeats the number already.
-func mrMissionName(mr gitlab.MR) string {
-	return fmt.Sprintf("!%d %s", mr.IID, path.Base(mr.Project))
+	return watch.MissionForMR(mr, op, prompt)
 }
 
 // gitlabStatsBody renders every instance's refresh statistics.

@@ -14,6 +14,7 @@ import (
 	"github.com/justinrush/q/internal/azure"
 	"github.com/justinrush/q/internal/k8s"
 	"github.com/justinrush/q/internal/paths"
+	"github.com/justinrush/q/internal/watch"
 )
 
 // cfg is the resolved configuration for this process. It is populated once by
@@ -75,6 +76,8 @@ type fileConfig struct {
 	GitLab       *gitlabConfig       `json:"gitlab,omitempty"`
 	// Templates are the prompt templates offered when creating a mission.
 	Templates []templateConfig `json:"templates,omitempty"`
+	// Watches start missions from templates when the MR board changes.
+	Watches []watch.Watch `json:"watches,omitempty"`
 	// Tools maps a tool name to an absolute path, e.g. {"tmux": "/usr/bin/tmux"}.
 	Tools    map[string]string `json:"tools,omitempty"`
 	LogLevel string            `json:"logLevel,omitempty"`
@@ -87,14 +90,9 @@ type reviewConfig struct {
 	Effort string `json:"effort,omitempty"`
 }
 
-// templateConfig is one prompt template.
-type templateConfig struct {
-	Name   string `json:"name"`
-	Prompt string `json:"prompt"`
-	// Repos are checkout paths a mission started from the template adds to
-	// its operation's repos.
-	Repos []string `json:"repos,omitempty"`
-}
+// templateConfig is one prompt template: a name, a prompt, and optionally the
+// repos a mission started from it adds and the agent, model and effort it runs on.
+type templateConfig = watch.Template
 
 type featureFlagsConfig struct {
 	Memory         bool `json:"memory"`
@@ -392,6 +390,10 @@ func applyFile(out *settings, file fileConfig) {
 
 	if file.Templates != nil {
 		out.Templates = file.Templates
+	}
+
+	if file.Watches != nil {
+		out.Watches = file.Watches
 	}
 
 	for name, path := range file.Tools {

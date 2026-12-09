@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -582,5 +583,67 @@ func TestTemplatesAreSavedAndShown(t *testing.T) {
 
 	if out := a.View(); !strings.Contains(out, "fix") || !strings.Contains(out, "{ref}") {
 		t.Fatalf("templates view:\n%s", out)
+	}
+}
+
+// A template that names an agent opens the form on it, and a template that
+// names only an effort keeps it over the agent's default.
+func TestMRMissionTemplateSetsTheAgent(t *testing.T) {
+	a := testApp(t)
+	op := mission.Operation{ID: "op1", Name: "ops", Repos: []mission.Repo{{Name: "proj", Path: "/src/proj"}}}
+	a.snapshot = mission.Snapshot{Operations: []mission.Operation{op}}
+	a.opts.Templates = []PromptTemplate{
+		{Name: "pqa", Prompt: "Fix {ref}", Tool: mission.ToolCodex, Model: "gpt-x", Effort: "high"},
+	}
+
+	a.Update(mrTemplatePickedMsg{MR: testMR(9, gitlab.LaneRespond, "w"), OperationID: "op1", Template: "pqa"})
+
+	form, ok := a.modal.(*missionForm)
+	if !ok {
+		t.Fatalf("modal = %#v", a.modal)
+	}
+
+	if form.tool != mission.ToolCodex || form.model != "gpt-x" || form.effort != "high" {
+		t.Fatalf("form agent = %s %q %q", form.tool, form.model, form.effort)
+	}
+}
+
+func TestTemplateFormEditsTheAgent(t *testing.T) {
+	form := newTemplateForm(-1, PromptTemplate{}, nil, git.ScanOptions{})
+	form.name.SetValue("pqa")
+	form.prompt.SetValue("p")
+	form.model.SetValue("opus")
+
+	if next, _ := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); next == nil || !strings.Contains(form.err, "needs an agent") {
+		t.Fatalf("a model without an agent was accepted: %q", form.err)
+	}
+
+	form.tool.SetValue("gpt")
+
+	if next, _ := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); next == nil || !strings.Contains(form.err, "not one of") {
+		t.Fatalf("an unknown agent was accepted: %q", form.err)
+	}
+
+	form.tool.SetValue("claude")
+	form.effort.SetValue("high")
+
+	next, cmd := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
+	if next != nil || cmd == nil {
+		t.Fatalf("refused: %q", form.err)
+	}
+
+	want := PromptTemplate{Name: "pqa", Prompt: "p", Tool: mission.ToolClaude, Model: "opus", Effort: "high"}
+	if msg, ok := cmd().(submitTemplateMsg); !ok || !reflect.DeepEqual(msg.Template, want) {
+		t.Fatalf("submitted %#v", cmd())
+	}
+
+	// Enter moves through the one-line fields and adds a newline in the prompt.
+	form = newTemplateForm(-1, PromptTemplate{}, nil, git.ScanOptions{})
+	for range fieldTemplatePrompt {
+		form.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	}
+
+	if form.focus != fieldTemplatePrompt {
+		t.Fatalf("focus = %d", form.focus)
 	}
 }

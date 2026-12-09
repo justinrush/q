@@ -71,6 +71,9 @@ type mrInstance struct {
 	stats      api.GitLabStats
 	durations  []time.Duration
 	refreshing bool
+	// baseline says mrs is a real earlier answer, from a refresh or the cache,
+	// that watches can compare the next one with.
+	baseline bool
 }
 
 func newMRBoard() *mrBoard {
@@ -308,6 +311,10 @@ func (s *Service) refreshGitLab(ctx context.Context, inst *mrInstance) {
 
 	s.gitlab.mu.Lock()
 	inst.refreshing = false
+	prevUser, prev, baseline := inst.user, inst.mrs, inst.baseline
+	if err == nil {
+		inst.baseline = true
+	}
 	s.gitlab.mu.Unlock()
 	s.gitlab.record(inst, start, took, user, mrs, err)
 
@@ -319,6 +326,12 @@ func (s *Service) refreshGitLab(ctx context.Context, inst *mrInstance) {
 
 	s.saveGitLabCache()
 	s.publishGitLab()
+
+	// A change of user would make every MR look new, as would a first answer
+	// with nothing cached to compare it with.
+	if err == nil && baseline && prevUser == user {
+		s.runWatches(user, prev, mrs)
+	}
 }
 
 // localCheckout finds a local clone of the MR's project.
@@ -433,6 +446,7 @@ func (s *Service) loadGitLabCache() {
 		inst.mrs = entry.MRs
 		inst.stats = entry.Stats
 		inst.durations = entry.Durations
+		inst.baseline = entry.User != ""
 	}
 }
 

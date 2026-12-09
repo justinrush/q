@@ -92,6 +92,23 @@ func (f *missionForm) applyTemplate(idx int) {
 		next = t.templates[idx]
 	}
 
+	// A template that names an agent switches the form to it. One that does
+	// not leaves the agent alone, as does going back to none.
+	if next.Tool != "" && !f.launched {
+		f.tool, f.model, f.effort = next.Tool, next.Model, next.Effort
+
+		// A model the template names is kept as written, like an existing
+		// mission's, even if the catalog has not listed it yet.
+		if f.model == "" {
+			f.resetModel()
+
+			if next.Effort != "" {
+				f.effort = next.Effort
+				f.clampEffort()
+			}
+		}
+	}
+
 	prompt := next.Prompt
 	if t.expand != nil {
 		prompt = t.expand(prompt)

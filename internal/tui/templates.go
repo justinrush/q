@@ -3,7 +3,6 @@ package tui
 import (
 	"errors"
 	"fmt"
-	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 	"github.com/justinrush/q/internal/paths"
 	"github.com/justinrush/q/internal/tui/keys"
 	"github.com/justinrush/q/internal/tui/styles"
+	"github.com/justinrush/q/internal/watch"
 )
 
 // PromptTemplate is a named starting point for a mission: a prompt, and the
@@ -31,6 +31,11 @@ type PromptTemplate struct {
 	Prompt string
 	// Repos are checkout paths, one per repository.
 	Repos []string
+	// Tool, Model and Effort are the agent a mission from the template runs
+	// on. Empty Tool leaves the form's agent alone.
+	Tool   mission.Tool
+	Model  string
+	Effort string
 }
 
 // repos returns the template's repositories as mission repos.
@@ -75,35 +80,11 @@ func mergeTemplateRepos(inherited, extra, template []mission.Repo) ([]mission.Re
 // cannot collide with a template, because a template needs a name.
 const blankTemplateKey = ""
 
-// templatePlaceholders lists what a template's prompt may reference, in the
-// order the Templates tab documents them.
-var templatePlaceholders = []struct{ Name, Desc string }{
-	{"{ref}", "the MR's reference, e.g. group/repo!42"},
-	{"{iid}", "the MR number, e.g. 42"},
-	{"{title}", "the MR title"},
-	{"{url}", "the MR's web URL"},
-	{"{repo}", "the repository name, e.g. repo"},
-	{"{project}", "the full project path, e.g. group/repo"},
-	{"{source}", "the source branch"},
-	{"{target}", "the target branch"},
-	{"{author}", "the MR author's username"},
-}
+// templatePlaceholders lists what a template's prompt may reference.
+var templatePlaceholders = watch.Placeholders
 
-// expandTemplate fills a template's placeholders from an MR. Unknown braces
-// are left alone, so a prompt that mentions JSON or Go code survives intact.
-func expandTemplate(prompt string, mr gitlab.MR) string {
-	return strings.NewReplacer(
-		"{ref}", mr.Ref(),
-		"{iid}", strconv.Itoa(mr.IID),
-		"{title}", mr.Title,
-		"{url}", mr.WebURL,
-		"{repo}", path.Base(mr.Project),
-		"{project}", mr.Project,
-		"{source}", mr.SourceBranch,
-		"{target}", mr.TargetBranch,
-		"{author}", mr.Author,
-	).Replace(prompt)
-}
+// expandTemplate fills a template's placeholders from an MR.
+func expandTemplate(prompt string, mr gitlab.MR) string { return watch.Expand(prompt, mr) }
 
 // The messages the template view and its form emit.
 type (
@@ -270,6 +251,7 @@ func (t *Templates) renderDetail(width int) string {
 
 	rows := []string{
 		lipgloss.NewStyle().Foreground(styles.Accent).Bold(true).Render(tmpl.Name),
+		styles.CardDetail.Render(templateAgent(tmpl)),
 		"",
 		lipgloss.NewStyle().Width(width).Render(tmpl.Prompt),
 		"",
@@ -303,6 +285,9 @@ func placeholderHelp() string {
 type templateForm struct {
 	index  int
 	name   *textArea
+	tool   *textArea
+	model  *textArea
+	effort *textArea
 	prompt *textArea
 	repos  *repoField
 	focus  int
@@ -315,6 +300,9 @@ type templateForm struct {
 // templateForm fields, in tab order.
 const (
 	fieldTemplateName = iota
+	fieldTemplateTool
+	fieldTemplateModel
+	fieldTemplateEffort
 	fieldTemplatePrompt
 	fieldTemplateRepos
 	fieldTemplateCount
@@ -324,11 +312,17 @@ func newTemplateForm(index int, tmpl PromptTemplate, all []PromptTemplate, scan 
 	f := &templateForm{
 		index:  index,
 		name:   newTextArea(tmpl.Name, false),
+		tool:   newTextArea(string(tmpl.Tool), false),
+		model:  newTextArea(tmpl.Model, false),
+		effort: newTextArea(tmpl.Effort, false),
 		prompt: newTextArea(tmpl.Prompt, true),
 		repos:  newRepoField(tmpl.repos(), scan),
 	}
 
 	f.prompt.area.SetHeight(12)
+	f.tool.Blur()
+	f.model.Blur()
+	f.effort.Blur()
 	f.prompt.Blur()
 	f.repos.Blur()
 
@@ -359,8 +353,8 @@ func (f *templateForm) Update(msg tea.KeyMsg) (modal, tea.Cmd) {
 		return f.submit()
 	case keyEnter:
 		switch f.focus {
-		case fieldTemplateName:
-			f.focusField(fieldTemplatePrompt)
+		case fieldTemplateName, fieldTemplateTool, fieldTemplateModel, fieldTemplateEffort:
+			f.focusField(f.focus + 1)
 
 			return f, nil
 		case fieldTemplateRepos:
@@ -374,6 +368,12 @@ func (f *templateForm) Update(msg tea.KeyMsg) (modal, tea.Cmd) {
 	switch f.focus {
 	case fieldTemplateName:
 		f.name.Update(msg)
+	case fieldTemplateTool:
+		f.tool.Update(msg)
+	case fieldTemplateModel:
+		f.model.Update(msg)
+	case fieldTemplateEffort:
+		f.effort.Update(msg)
 	case fieldTemplatePrompt:
 		f.prompt.Update(msg)
 	case fieldTemplateRepos:
@@ -387,12 +387,21 @@ func (f *templateForm) focusField(field int) {
 	f.focus = field
 
 	f.name.Blur()
+	f.tool.Blur()
+	f.model.Blur()
+	f.effort.Blur()
 	f.prompt.Blur()
 	f.repos.Blur()
 
 	switch field {
 	case fieldTemplateName:
 		_ = f.name.Focus()
+	case fieldTemplateTool:
+		_ = f.tool.Focus()
+	case fieldTemplateModel:
+		_ = f.model.Focus()
+	case fieldTemplateEffort:
+		_ = f.effort.Focus()
 	case fieldTemplatePrompt:
 		_ = f.prompt.Focus()
 	case fieldTemplateRepos:
@@ -404,6 +413,9 @@ func (f *templateForm) submit() (modal, tea.Cmd) {
 	tmpl := PromptTemplate{
 		Name:   strings.TrimSpace(f.name.Value()),
 		Prompt: strings.TrimRight(f.prompt.Value(), " \n\t"),
+		Tool:   mission.Tool(strings.TrimSpace(f.tool.Value())),
+		Model:  strings.TrimSpace(f.model.Value()),
+		Effort: strings.TrimSpace(f.effort.Value()),
 	}
 
 	if err := validateTemplate(tmpl); err != nil {
@@ -447,7 +459,43 @@ func validateTemplate(tmpl PromptTemplate) error {
 		return errors.New("a template needs a prompt")
 	}
 
+	if tmpl.Tool != "" && !tmpl.Tool.Valid() {
+		return fmt.Errorf("agent %q is not one of %s", tmpl.Tool, toolNames())
+	}
+
+	if tmpl.Tool == "" && (tmpl.Model != "" || tmpl.Effort != "") {
+		return errors.New("a model or effort needs an agent to belong to")
+	}
+
 	return nil
+}
+
+// toolNames lists the agents a template may name.
+func toolNames() string {
+	names := make([]string, 0, len(mission.Tools))
+	for _, t := range mission.Tools {
+		names = append(names, string(t))
+	}
+
+	return strings.Join(names, ", ")
+}
+
+// templateAgent says what a template runs on.
+func templateAgent(tmpl PromptTemplate) string {
+	if tmpl.Tool == "" {
+		return "agent: the default"
+	}
+
+	out := "agent: " + string(tmpl.Tool)
+	if tmpl.Model != "" {
+		out += "   model: " + tmpl.Model
+	}
+
+	if tmpl.Effort != "" {
+		out += "   effort: " + tmpl.Effort
+	}
+
+	return out
 }
 
 // View implements modal.
@@ -470,6 +518,9 @@ func (f *templateForm) View(width, height int) string {
 	rows := []string{
 		styles.ModalTitle.Render(title), "",
 		label("Name", fieldTemplateName), f.name.View(inner), "",
+		label("Agent (optional: "+toolNames()+")", fieldTemplateTool), f.tool.View(inner),
+		label("Model (optional; the agent's own name for it)", fieldTemplateModel), f.model.View(inner),
+		label("Effort (optional)", fieldTemplateEffort), f.effort.View(inner), "",
 		label("Prompt", fieldTemplatePrompt), f.prompt.View(inner),
 		styles.CardDetail.Render("placeholders: " + placeholderNames()), "",
 		label("Repos", fieldTemplateRepos),
