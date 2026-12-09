@@ -2,9 +2,12 @@ package gitlab
 
 // Classify places an open MR in a lane from the point of view of user me. The
 // second result is false when the MR does not belong on the board at all: a
-// draft someone else is still writing, or one me neither wrote nor reviews.
+// draft someone else is still writing, or one me neither develops nor reviews.
 //
-// Authored MRs:
+// me is the dev on an MR they authored, and on one they are assigned to but do
+// not review: MRs a bot opens on someone's behalf name that person as assignee.
+//
+// MRs me develops:
 //   - draft: the MR is a draft.
 //   - respond: someone else has the last word in an unresolved thread, or a
 //     reviewer requested changes and review has not been re-requested, or
@@ -25,11 +28,13 @@ func Classify(me string, mr MR) (Lane, bool) {
 		return "", false
 	}
 
-	if mr.Author == me {
+	_, reviewer := mr.Reviewer(me)
+
+	if mr.Author == me || (!reviewer && mr.AssignedTo(me)) {
 		return classifyAuthored(me, mr), true
 	}
 
-	if _, ok := mr.Reviewer(me); !ok || mr.Draft {
+	if !reviewer || mr.Draft {
 		return "", false
 	}
 
@@ -69,10 +74,14 @@ func classifyReview(me string, mr MR) Lane {
 		return LanePQADone
 	}
 
-	// The author answering one of my threads puts it back on me whatever my
+	// The dev answering one of my threads puts it back on me whatever my
 	// review state says: GitLab does not reset the state for a reply.
 	for _, d := range mr.Discussions {
-		if d.Open() && d.Has(me) && d.LastHuman() == mr.Author {
+		if !d.Open() || !d.Has(me) {
+			continue
+		}
+
+		if last := d.LastHuman(); last != me && (last == mr.Author || mr.AssignedTo(last)) {
 			return LanePQAWaiting
 		}
 	}

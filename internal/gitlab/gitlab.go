@@ -10,6 +10,7 @@ package gitlab
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -160,6 +161,7 @@ type MR struct {
 	Pipeline string `json:"pipeline,omitempty"`
 	// ReviewStateKnown is false on a GitLab too old to report review states.
 	ReviewStateKnown bool         `json:"reviewStateKnown,omitempty"`
+	Assignees        []string     `json:"assignees,omitempty"`
 	Reviewers        []Reviewer   `json:"reviewers,omitempty"`
 	ApprovedBy       []string     `json:"approvedBy,omitempty"`
 	Discussions      []Discussion `json:"discussions,omitempty"`
@@ -212,6 +214,11 @@ func (m MR) ApprovedByUser(user string) bool {
 	}
 
 	return false
+}
+
+// AssignedTo reports whether user is one of the MR's assignees.
+func (m MR) AssignedTo(user string) bool {
+	return user != "" && slices.Contains(m.Assignees, user)
 }
 
 // Reviewer returns user's reviewer entry, if they are one.

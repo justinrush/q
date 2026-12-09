@@ -557,17 +557,6 @@ func (m *MRBoard) renderCards(lane, width int) string {
 	return strings.Join(out, "\n")
 }
 
-// user is who the instance's token belongs to.
-func (m *MRBoard) user(instance string) string {
-	for _, inst := range m.state.Instances {
-		if inst.Name == instance {
-			return inst.User
-		}
-	}
-
-	return ""
-}
-
 func (m *MRBoard) renderCard(mr gitlab.MR, width int, selected bool) string {
 	width = max(width, MinCardWidth)
 	frame := width - cardBorderWidth
@@ -597,12 +586,10 @@ func (m *MRBoard) renderCard(mr gitlab.MR, width int, selected bool) string {
 		styles.Stripe(m.ProjectColor(mr.Project), width, mr.Instance+" · "+mr.SourceBranch))
 }
 
-// peopleLine shows who the MR is waiting on: the reviewers on my own MRs, the
-// author on ones I review.
+// peopleLine shows who the MR is waiting on: the reviewers on MRs I develop,
+// the author on ones I review.
 func (m *MRBoard) peopleLine(mr gitlab.MR, width int) string {
-	me := m.user(mr.Instance)
-
-	if mr.Author != me {
+	if mr.Lane == gitlab.LanePQAWaiting || mr.Lane == gitlab.LanePQADone {
 		return styles.CardDetail.Render(styles.Truncate("by "+mr.Author, width))
 	}
 

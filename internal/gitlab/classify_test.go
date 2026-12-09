@@ -65,6 +65,26 @@ func TestClassify(t *testing.T) {
 			listed: true, want: LaneRespond,
 			mr: MR{Author: me, ReadyToMerge: true},
 		},
+		"assigned bot MR is mine to develop": {
+			listed: true, want: LaneRespond,
+			mr: MR{Author: "bot", Assignees: []string{me}, Reviewers: []Reviewer{{Username: "bob"}}, Discussions: []Discussion{thread(false, "bob")}},
+		},
+		"assigned bot draft is my draft": {
+			listed: true, want: LaneDraft,
+			mr: MR{Author: "bot", Draft: true, Assignees: []string{me}},
+		},
+		"assigned and reviewing is a review": {
+			listed: true, want: LanePQAWaiting,
+			mr: MR{Author: "alice", Assignees: []string{me}, ReviewStateKnown: true, Reviewers: []Reviewer{{Username: me, State: ReviewUnreviewed}}},
+		},
+		"assignee replied to my thread on a bot MR is pqa waiting": {
+			listed: true, want: LanePQAWaiting,
+			mr: MR{
+				Author: "bot", Assignees: []string{"alice"}, ReviewStateKnown: true,
+				Reviewers:   []Reviewer{{Username: me, State: ReviewRequestedChanges}},
+				Discussions: []Discussion{thread(false, me, "alice")},
+			},
+		},
 		"someone else's draft is hidden": {
 			listed: false,
 			mr:     MR{Author: "alice", Draft: true, Reviewers: []Reviewer{{Username: me}}},
