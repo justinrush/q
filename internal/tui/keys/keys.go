@@ -195,41 +195,43 @@ func (t Operations) FullHelp() [][]key.Binding {
 
 // MRs bindings, available on the merge request board.
 type MRs struct {
-	Left    key.Binding
-	Right   key.Binding
-	Up      key.Binding
-	Down    key.Binding
-	First   key.Binding
-	Last    key.Binding
-	Open    key.Binding
-	New     key.Binding
-	Close   key.Binding
-	Draft   key.Binding
-	Add     key.Binding
-	Refresh key.Binding
-	Stats   key.Binding
-	Filter  key.Binding
-	Clear   key.Binding
+	Left     key.Binding
+	Right    key.Binding
+	Up       key.Binding
+	Down     key.Binding
+	First    key.Binding
+	Last     key.Binding
+	Open     key.Binding
+	New      key.Binding
+	Close    key.Binding
+	Draft    key.Binding
+	Add      key.Binding
+	Refresh  key.Binding
+	Stats    key.Binding
+	Filter   key.Binding
+	Clear    key.Binding
+	Collapse key.Binding
 }
 
 // NewMRs returns the merge request board bindings.
 func NewMRs() MRs {
 	return MRs{
-		Left:    key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("←/h", "lane")),
-		Right:   key.NewBinding(key.WithKeys("right", "l"), key.WithHelp("→/l", "lane")),
-		Up:      key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "card")),
-		Down:    key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "card")),
-		First:   key.NewBinding(key.WithKeys("g"), key.WithHelp("g/G", "first/last")),
-		Last:    key.NewBinding(key.WithKeys("G")),
-		Open:    key.NewBinding(key.WithKeys("o", "enter"), key.WithHelp("o", "open in browser")),
-		New:     key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new mission on MR")),
-		Close:   key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close MR")),
-		Draft:   key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "mark draft")),
-		Add:     key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add GitLab")),
-		Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh now")),
-		Stats:   key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "refresh stats")),
-		Filter:  key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter by repo")),
-		Clear:   key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear filter")),
+		Left:     key.NewBinding(key.WithKeys("left", "h"), key.WithHelp("←/h", "lane")),
+		Right:    key.NewBinding(key.WithKeys("right", "l"), key.WithHelp("→/l", "lane")),
+		Up:       key.NewBinding(key.WithKeys("up", "k"), key.WithHelp("↑/k", "card")),
+		Down:     key.NewBinding(key.WithKeys("down", "j"), key.WithHelp("↓/j", "card")),
+		First:    key.NewBinding(key.WithKeys("g"), key.WithHelp("g/G", "first/last")),
+		Last:     key.NewBinding(key.WithKeys("G")),
+		Open:     key.NewBinding(key.WithKeys("o", "enter"), key.WithHelp("o", "open in browser")),
+		New:      key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new mission on MR")),
+		Close:    key.NewBinding(key.WithKeys("c"), key.WithHelp("c", "close MR")),
+		Draft:    key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "mark draft")),
+		Add:      key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add GitLab")),
+		Refresh:  key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "refresh now")),
+		Stats:    key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "refresh stats")),
+		Filter:   key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "filter by repo")),
+		Clear:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "clear filter")),
+		Collapse: key.NewBinding(key.WithKeys("z"), key.WithHelp("z", "collapse lane")),
 	}
 }
 
@@ -243,7 +245,7 @@ func (m MRs) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{m.Left, m.Right, m.Up, m.Down, m.First},
 		{m.Open, m.New, m.Close, m.Draft},
-		{m.Filter, m.Clear},
+		{m.Filter, m.Clear, m.Collapse},
 		{m.Add, m.Refresh, m.Stats},
 	}
 }
