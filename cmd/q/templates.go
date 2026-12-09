@@ -11,7 +11,7 @@ import (
 func tuiTemplates(in []templateConfig) []tui.PromptTemplate {
 	out := make([]tui.PromptTemplate, 0, len(in))
 	for _, t := range in {
-		out = append(out, tui.PromptTemplate{Name: t.Name, Prompt: t.Prompt})
+		out = append(out, tui.PromptTemplate{Name: t.Name, Prompt: t.Prompt, Repos: t.Repos})
 	}
 
 	return out
@@ -28,7 +28,7 @@ func saveTemplates(_ context.Context, templates []tui.PromptTemplate) error {
 
 	out := make([]templateConfig, 0, len(templates))
 	for _, t := range templates {
-		out = append(out, templateConfig{Name: t.Name, Prompt: t.Prompt})
+		out = append(out, templateConfig{Name: t.Name, Prompt: t.Prompt, Repos: t.Repos})
 	}
 
 	if err := writeConfigKey(path, "templates", out); err != nil {

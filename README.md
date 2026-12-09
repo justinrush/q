@@ -277,13 +277,22 @@ from glab (`glab auth login --hostname <host>`), so none is stored in q's config
 
 ### Prompt templates
 
-The **Templates** tab (`P`) holds named prompts that `n` on the MRs tab offers
-after the operation picker. `blank` is always the first choice. Press `a` to
+The **Templates** tab (`P`) holds named starting points for a mission: a
+prompt, and optionally repos the mission adds to its operation's. Press `a` to
 add a template, `e` or `enter` to edit, and `d` to delete; in the editor
-`enter` adds a newline, `tab` switches fields and `ctrl+s` saves. Templates are
+`tab` switches fields, `enter` adds a newline in the prompt and completes a path
+in the repos (as in the operation form), and `ctrl+s` saves. Templates are
 written to `templates` in the config file.
 
-These placeholders are filled in from the MR; any other braces are left alone:
+The new-mission form (`n` on the board) has a **Template** field once any
+exist: `space` cycles through them and `enter` opens a list. Choosing one sets
+the prompt and adds the template's repos, skipping any the operation already
+has. Switching templates takes back only what the previous one added, and a
+prompt you have edited is kept rather than overwritten. `n` on the MRs tab asks
+for a template after the operation picker, with `blank` always first.
+
+When the mission is started on an MR, these placeholders are filled in from it;
+any other braces are left alone (outside an MR they are left as written):
 
 | placeholder | becomes |
 |---|---|
@@ -580,7 +589,7 @@ settings without writing anything.
   "tui": { "mouse": true, "lanes": "vertical" },
   "review": { "tool": "codex", "model": "", "effort": "high" },
   "gitlab": { "instances": [{ "name": "work", "url": "https://gitlab.example.com", "refresh": "5m" }] },
-  "templates": [{ "name": "review", "prompt": "Review {ref}: {title}\n{url}\n\nLeave findings as draft notes." }],
+  "templates": [{ "name": "review", "prompt": "Review {ref}: {title}\n{url}\n\nLeave findings as draft notes.", "repos": ["/Users/me/dev/shared-lib"] }],
   "tools": { "tmux": "/usr/bin/tmux" },
   "logLevel": "info"
 }
@@ -619,7 +628,7 @@ settings without writing anything.
 | `remote.witness.kubernetes` | keep the pair's claim in a Lease: `namespace` and `lease` (the same on both machines), and this machine's `kubeconfig` and `context`. Set with `q remote witness kubernetes` |
 | `remote.witness.azure` | keep it in a blob instead: `account`, `container`, `blob`, and optionally `endpoint`. Set with `q remote witness azure` |
 | `gitlab.instances` | GitLab servers for the [MRs tab](#merge-requests): `name` (the alias on cards), `url`, `refresh` (defaults to `5m`), and optionally `tokenEnv`, an environment variable holding a token to use instead of glab's |
-| `templates` | prompt templates offered when starting a mission on an MR: `name` and `prompt`. Edited on the [Templates tab](#prompt-templates) |
+| `templates` | prompt templates offered when creating a mission: `name`, `prompt`, and optional `repos` (absolute checkout paths added to the operation's). Edited on the [Templates tab](#prompt-templates) |
 | `tui.mouse` | enable mouse support in the TUI (clicking cards, tabs, and scrolling). Defaults to `true` |
 | `tui.lanes` | the board's starting layout: `vertical` (lanes are columns) or `horizontal` (lanes are rows with cards side by side, suited to a narrow window). `v` toggles it while q runs. Defaults to `vertical` |
 | `tools` | absolute paths for `git`, `tmux`, `osascript`, … overriding `PATH` |

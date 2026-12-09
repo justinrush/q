@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -11,18 +13,62 @@ import (
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/justinrush/q/internal/git"
 	"github.com/justinrush/q/internal/gitlab"
+	"github.com/justinrush/q/internal/mission"
+	"github.com/justinrush/q/internal/paths"
 	"github.com/justinrush/q/internal/tui/keys"
 	"github.com/justinrush/q/internal/tui/styles"
 )
 
-// PromptTemplate is a named starting prompt for a mission on a merge request.
+// PromptTemplate is a named starting point for a mission: a prompt, and the
+// repositories the mission adds to its operation's.
 //
 // Its prompt may carry placeholders, which templatePlaceholders lists, filled
-// in from the MR the mission is started on.
+// in from the MR when the mission is started on one.
 type PromptTemplate struct {
 	Name   string
 	Prompt string
+	// Repos are checkout paths, one per repository.
+	Repos []string
+}
+
+// repos returns the template's repositories as mission repos.
+func (p PromptTemplate) repos() []mission.Repo {
+	return parseRepoLines(strings.Join(p.Repos, "\n"))
+}
+
+// mergeTemplateRepos adds a template's repos to extra, skipping any the
+// operation or extra already holds by path, and any whose name is taken by a
+// different checkout, which the daemon would refuse. It reports the names it
+// skipped for a clash.
+func mergeTemplateRepos(inherited, extra, template []mission.Repo) ([]mission.Repo, []string) {
+	out := slices.Clone(extra)
+
+	var clashes []string
+
+	for _, repo := range template {
+		dup, clash := false, false
+
+		for _, have := range append(slices.Clone(inherited), out...) {
+			switch {
+			case filepath.Clean(have.Path) == filepath.Clean(repo.Path):
+				dup = true
+			case have.Name == repo.Name:
+				clash = true
+			}
+		}
+
+		switch {
+		case dup:
+		case clash:
+			clashes = append(clashes, repo.Name)
+		default:
+			out = append(out, repo)
+		}
+	}
+
+	return out, clashes
 }
 
 // blankTemplateKey is the picker key of the always-present "blank" choice. It
@@ -189,7 +235,8 @@ func (t *Templates) listWidth() int { return max(t.width*listPaneRatio/100, 24) 
 func (t *Templates) View() string {
 	if len(t.templates) == 0 {
 		return styles.CardDetail.Render("No prompt templates yet. Press a to add one.\n\n" +
-			"Pressing n on the MRs tab offers these, plus blank, as the new mission's prompt.\n\n" +
+			"The new-mission form offers these as a starting prompt and repos, and\n" +
+			"pressing n on the MRs tab offers them, plus blank, for a mission on an MR.\n\n" +
 			placeholderHelp())
 	}
 
@@ -226,8 +273,18 @@ func (t *Templates) renderDetail(width int) string {
 		"",
 		lipgloss.NewStyle().Width(width).Render(tmpl.Prompt),
 		"",
-		styles.CardDetail.Render(placeholderHelp()),
 	}
+
+	if len(tmpl.Repos) > 0 {
+		rows = append(rows, styles.FieldLabel.Render("Repos"))
+		for _, repo := range tmpl.Repos {
+			rows = append(rows, "  "+styles.Truncate(paths.Display(repo), max(1, width-2)))
+		}
+
+		rows = append(rows, "")
+	}
+
+	rows = append(rows, styles.CardDetail.Render(placeholderHelp()))
 
 	return strings.Join(rows, "\n")
 }
@@ -247,6 +304,7 @@ type templateForm struct {
 	index  int
 	name   *textArea
 	prompt *textArea
+	repos  *repoField
 	focus  int
 	err    string
 	// taken holds the other templates' names, so a duplicate is refused while
@@ -254,15 +312,25 @@ type templateForm struct {
 	taken []string
 }
 
-func newTemplateForm(index int, tmpl PromptTemplate, all []PromptTemplate) *templateForm {
+// templateForm fields, in tab order.
+const (
+	fieldTemplateName = iota
+	fieldTemplatePrompt
+	fieldTemplateRepos
+	fieldTemplateCount
+)
+
+func newTemplateForm(index int, tmpl PromptTemplate, all []PromptTemplate, scan git.ScanOptions) *templateForm {
 	f := &templateForm{
 		index:  index,
 		name:   newTextArea(tmpl.Name, false),
 		prompt: newTextArea(tmpl.Prompt, true),
+		repos:  newRepoField(tmpl.repos(), scan),
 	}
 
 	f.prompt.area.SetHeight(12)
 	f.prompt.Blur()
+	f.repos.Blur()
 
 	for i, other := range all {
 		if i != index {
@@ -273,44 +341,62 @@ func newTemplateForm(index int, tmpl PromptTemplate, all []PromptTemplate) *temp
 	return f
 }
 
-// Update implements modal. Enter in the prompt adds a newline, so tab moves
-// between fields and ctrl+s saves.
+// Update implements modal. Enter in the prompt adds a newline and in the repos
+// completes a path, so tab moves between fields and ctrl+s saves.
 func (f *templateForm) Update(msg tea.KeyMsg) (modal, tea.Cmd) {
 	switch msg.String() {
 	case keyEsc:
 		return nil, emit(modalDismissed{})
-	case keyTab, keyShiftTab:
-		f.toggleFocus()
+	case keyTab:
+		f.focusField((f.focus + 1) % fieldTemplateCount)
+
+		return f, nil
+	case keyShiftTab:
+		f.focusField((f.focus + fieldTemplateCount - 1) % fieldTemplateCount)
 
 		return f, nil
 	case keySave:
 		return f.submit()
 	case keyEnter:
-		if f.focus == 0 {
-			f.toggleFocus()
+		switch f.focus {
+		case fieldTemplateName:
+			f.focusField(fieldTemplatePrompt)
 
 			return f, nil
+		case fieldTemplateRepos:
+			next, err := f.repos.complete(f, msg)
+			f.err = err
+
+			return next, nil
 		}
 	}
 
-	if f.focus == 0 {
+	switch f.focus {
+	case fieldTemplateName:
 		f.name.Update(msg)
-	} else {
+	case fieldTemplatePrompt:
 		f.prompt.Update(msg)
+	case fieldTemplateRepos:
+		f.repos.Update(msg)
 	}
 
 	return f, nil
 }
 
-func (f *templateForm) toggleFocus() {
-	f.focus = 1 - f.focus
+func (f *templateForm) focusField(field int) {
+	f.focus = field
 
-	if f.focus == 0 {
-		f.prompt.Blur()
+	f.name.Blur()
+	f.prompt.Blur()
+	f.repos.Blur()
+
+	switch field {
+	case fieldTemplateName:
 		_ = f.name.Focus()
-	} else {
-		f.name.Blur()
+	case fieldTemplatePrompt:
 		_ = f.prompt.Focus()
+	case fieldTemplateRepos:
+		_ = f.repos.Focus()
 	}
 }
 
@@ -324,6 +410,17 @@ func (f *templateForm) submit() (modal, tea.Cmd) {
 		f.err = err.Error()
 
 		return f, nil
+	}
+
+	if line := firstUncompletedRepo(f.repos.Value()); line != "" {
+		f.err = strconv.Quote(line) + " is not a full path: press enter on that line to complete it"
+		f.focusField(fieldTemplateRepos)
+
+		return f, nil
+	}
+
+	for _, repo := range parseRepoLines(f.repos.Value()) {
+		tmpl.Repos = append(tmpl.Repos, repo.Path)
 	}
 
 	for _, name := range f.taken {
@@ -372,16 +469,24 @@ func (f *templateForm) View(width, height int) string {
 
 	rows := []string{
 		styles.ModalTitle.Render(title), "",
-		label("Name", 0), f.name.View(inner), "",
-		label("Prompt", 1), f.prompt.View(inner), "",
+		label("Name", fieldTemplateName), f.name.View(inner), "",
+		label("Prompt", fieldTemplatePrompt), f.prompt.View(inner),
 		styles.CardDetail.Render("placeholders: " + placeholderNames()), "",
+		label("Repos", fieldTemplateRepos),
+		styles.CardDetail.Render("added to the operation's repos; type part of a name and press enter to complete it"),
+		f.repos.View(inner), "",
 	}
 
 	if f.err != "" {
 		rows = append(rows, styles.CardError.Render(f.err), "")
 	}
 
-	rows = append(rows, styles.Footer.Render("tab next field   enter newline   ctrl+s save   esc cancel"))
+	enter := "enter newline"
+	if f.focus == fieldTemplateRepos {
+		enter = "enter complete path"
+	}
+
+	rows = append(rows, styles.Footer.Render("tab next field   "+enter+"   ctrl+s save   esc cancel"))
 
 	return center(styles.Modal.Render(lipgloss.JoinVertical(lipgloss.Left, rows...)), width, height)
 }
@@ -399,7 +504,7 @@ func placeholderNames() string {
 func (a *App) handleTemplateIntent(msg tea.Msg) (tea.Cmd, bool) {
 	switch m := msg.(type) {
 	case newTemplateMsg:
-		a.modal = newTemplateForm(-1, PromptTemplate{}, a.opts.Templates)
+		a.modal = newTemplateForm(-1, PromptTemplate{}, a.opts.Templates, a.opts.Repos)
 
 		return nil, true
 	case editTemplateMsg:
@@ -407,7 +512,7 @@ func (a *App) handleTemplateIntent(msg tea.Msg) (tea.Cmd, bool) {
 			return nil, true
 		}
 
-		a.modal = newTemplateForm(m.Index, a.opts.Templates[m.Index], a.opts.Templates)
+		a.modal = newTemplateForm(m.Index, a.opts.Templates[m.Index], a.opts.Templates, a.opts.Repos)
 
 		return nil, true
 	case deleteTemplateMsg:

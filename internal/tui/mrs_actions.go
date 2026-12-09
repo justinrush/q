@@ -61,7 +61,7 @@ func (a *App) handleMRIntent(msg tea.Msg) (tea.Cmd, bool) {
 
 		return nil, true
 	case mrTemplatePickedMsg:
-		return a.showMRMissionForm(m.MR, m.OperationID, a.templatePrompt(m.Template, m.MR)), true
+		return a.showMRMissionForm(m.MR, m.OperationID, m.Template), true
 	case closeMRMsg:
 		a.modal = newConfirm("Close merge request",
 			fmt.Sprintf("Are you sure you want to close %q?\n\n%s", m.MR.Title, styles.CardDetail.Render(m.MR.Ref())),
@@ -259,35 +259,29 @@ func (a *App) pickTemplateForMR(mr gitlab.MR, id mission.OperationID) {
 	})
 }
 
-// templatePrompt expands the named template for an MR. Blank, or a template
-// deleted while the picker was open, gives an empty prompt.
-func (a *App) templatePrompt(name string, mr gitlab.MR) string {
-	if name == blankTemplateKey {
-		return ""
-	}
-
-	for _, tmpl := range a.opts.Templates {
-		if tmpl.Name == name {
-			return expandTemplate(tmpl.Prompt, mr)
-		}
-	}
-
-	return ""
-}
-
-// showMRMissionForm opens the new-mission form prefilled for an MR.
-func (a *App) showMRMissionForm(mr gitlab.MR, id mission.OperationID, prompt string) tea.Cmd {
+// showMRMissionForm opens the new-mission form prefilled for an MR, with the
+// named template applied and its placeholders filled from the MR. Blank, or a
+// template deleted while the picker was open, applies none.
+func (a *App) showMRMissionForm(mr gitlab.MR, id mission.OperationID, template string) tea.Cmd {
 	op, ok := a.snapshot.Operation(id)
 	if !ok {
 		return emit(toastMsg{text: "that operation no longer exists", err: true})
 	}
 
-	ms, note, err := missionForMR(mr, op, prompt)
+	ms, note, err := missionForMR(mr, op, "")
 	if err != nil {
 		return emit(toastMsg{text: err.Error(), err: true})
 	}
 
 	cmd := a.showMissionForm(ms)
+
+	if form, ok := a.modal.(*missionForm); ok {
+		form.template.expand = func(prompt string) string { return expandTemplate(prompt, mr) }
+
+		if idx := form.templateIndex(template); idx != noTemplate {
+			form.applyTemplate(idx)
+		}
+	}
 	if note != "" {
 		return tea.Batch(cmd, emit(toastMsg{text: note}))
 	}
