@@ -15,14 +15,10 @@ package gitlab
 //   - waiting: anything else, including a pending reviewer or no reviewer.
 //
 // MRs me reviews:
-//   - pqa:done: me has approved, whatever threads are still open, or me has
-//     reviewed and the ball is with the author.
-//   - pqa:waiting: me has not reviewed (or review was re-requested, which
-//     GitLab reports as unreviewed again), or the author answered last in an
-//     unresolved thread me took part in.
-//
-// On a GitLab too old to report review states, pqa:done falls back to "me
-// approved, or me commented and has the last word in every open thread me is in".
+//   - pqa:done: me has approved, or there are unresolved threads and none
+//     ends with a comment from the developer.
+//   - pqa:waiting: me has not approved and either there are no unresolved
+//     threads or the developer commented last in one.
 func Classify(me string, mr MR) (Lane, bool) {
 	if me == "" {
 		return "", false
@@ -74,41 +70,21 @@ func classifyReview(me string, mr MR) Lane {
 		return LanePQADone
 	}
 
-	// The dev answering one of my threads puts it back on me whatever my
-	// review state says: GitLab does not reset the state for a reply.
+	hasOpenThread := false
+
 	for _, d := range mr.Discussions {
-		if !d.Open() || !d.Has(me) {
+		if !d.Open() {
 			continue
 		}
 
-		if last := d.LastHuman(); last != me && (last == mr.Author || mr.AssignedTo(last)) {
+		hasOpenThread = true
+		last := d.LastHuman()
+		if last != "" && last != me && (last == mr.Author || mr.AssignedTo(last)) {
 			return LanePQAWaiting
 		}
 	}
 
-	if mr.ReviewStateKnown {
-		r, _ := mr.Reviewer(me)
-		switch r.State {
-		case ReviewUnreviewed, ReviewStarted, ReviewUnknown:
-			return LanePQAWaiting
-		default:
-			return LanePQADone
-		}
-	}
-
-	commented := false
-
-	for _, d := range mr.Discussions {
-		if d.Has(me) {
-			commented = true
-
-			if d.Open() && d.LastHuman() != me {
-				return LanePQAWaiting
-			}
-		}
-	}
-
-	if commented {
+	if hasOpenThread {
 		return LanePQADone
 	}
 

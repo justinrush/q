@@ -122,17 +122,6 @@ func (d Discussion) LastHuman() string {
 	return ""
 }
 
-// Has reports whether user wrote any note in the thread.
-func (d Discussion) Has(user string) bool {
-	for _, n := range d.Notes {
-		if !n.System && n.Author == user {
-			return true
-		}
-	}
-
-	return false
-}
-
 // Open reports whether the thread is an unresolved, resolvable one.
 func (d Discussion) Open() bool { return d.Resolvable && !d.Resolved }
 
