@@ -887,7 +887,10 @@ func (a *App) applyModels(models map[mission.Tool]mission.ModelSet) tea.Cmd {
 
 	a.opts.Models = models
 
-	if form, ok := a.modal.(*missionForm); ok {
+	switch form := a.modal.(type) {
+	case *missionForm:
+		form.setModels(models)
+	case *templateForm:
 		form.setModels(models)
 	}
 

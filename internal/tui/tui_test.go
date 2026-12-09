@@ -1836,7 +1836,7 @@ func TestModelPickerReportsWhatItLeavesOut(t *testing.T) {
 		options = append(options, mission.ModelOption{Value: fmt.Sprintf("opencode/model-%02d", i)})
 	}
 
-	picker := newModelPicker(mission.ToolOpencode, "", options, &missionForm{})
+	picker := newModelPicker(mission.ToolOpencode, "", options, &missionForm{}, nil)
 
 	out := picker.View(90, 40)
 	if !strings.Contains(out, "… 3 more, keep typing") {

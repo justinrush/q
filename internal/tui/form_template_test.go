@@ -130,7 +130,7 @@ func TestMergeTemplateReposSkipsClashes(t *testing.T) {
 }
 
 func TestTemplateFormSavesRepos(t *testing.T) {
-	form := newTemplateForm(-1, PromptTemplate{}, nil, git.ScanOptions{})
+	form := newTemplateForm(-1, PromptTemplate{}, nil, nil, git.ScanOptions{})
 	form.name.SetValue("t")
 	form.prompt.SetValue("p")
 	form.repos.SetValue("/src/a\nnot-a-path")
