@@ -611,18 +611,20 @@ func (f *missionForm) togglePlan(keyName string) {
 
 // showModelPicker opens the filterable catalog over the form.
 func (f *missionForm) showModelPicker() modal {
-	return newModelPicker(f.tool, f.model, f.modelSet().Options, f)
+	return newModelPicker(f.tool, f.model, f.modelSet().Options, f, func(value string) {
+		f.model = value
+		f.clampEffort()
+	})
 }
 
 // showPlanModelPicker opens the same catalog to choose what the mission plans
 // on.
 func (f *missionForm) showPlanModelPicker() modal {
-	picker := newModelPicker(f.planningTool(), f.planModel, f.planModelSet().Options, f)
-	picker.title = "Plan model for " + f.planningTool().String()
-	picker.onPick = func(value string) {
+	picker := newModelPicker(f.planningTool(), f.planModel, f.planModelSet().Options, f, func(value string) {
 		f.planModel = value
 		f.clampPlanEffort()
-	}
+	})
+	picker.title = "Plan model for " + f.planningTool().String()
 
 	return picker
 }
@@ -970,6 +972,9 @@ func (f *missionForm) limit() (mission.Limit, bool) {
 	return mission.Limit{}, false
 }
 
+// defaultModelNote marks the agent's own default model beside its name.
+const defaultModelNote = "default"
+
 // modelValue renders the model choice, with the agent's own description beside it.
 func (f *missionForm) modelValue() string {
 	set := f.modelSet()
@@ -992,7 +997,7 @@ func (f *missionForm) modelValue() string {
 	var notes []string
 
 	if f.model == set.Default {
-		notes = append(notes, "default")
+		notes = append(notes, defaultModelNote)
 	}
 
 	if opt, ok := set.Option(f.model); ok && opt.Detail != "" {

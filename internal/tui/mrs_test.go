@@ -497,7 +497,7 @@ func TestMRMissionPicksATemplate(t *testing.T) {
 
 func TestTemplateFormValidates(t *testing.T) {
 	all := []PromptTemplate{{Name: "review", Prompt: "x"}, {Name: "fix", Prompt: "y"}}
-	form := newTemplateForm(-1, PromptTemplate{}, all, git.ScanOptions{})
+	form := newTemplateForm(-1, PromptTemplate{}, all, nil, git.ScanOptions{})
 
 	submit := func() (modal, tea.Cmd) { return form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}) }
 
@@ -519,7 +519,7 @@ func TestTemplateFormValidates(t *testing.T) {
 	}
 
 	// Editing a template may keep its own name.
-	form = newTemplateForm(0, all[0], all, git.ScanOptions{})
+	form = newTemplateForm(0, all[0], all, nil, git.ScanOptions{})
 
 	next, cmd := submit()
 	if next != nil || cmd == nil {
@@ -609,36 +609,116 @@ func TestMRMissionTemplateSetsTheAgent(t *testing.T) {
 }
 
 func TestTemplateFormEditsTheAgent(t *testing.T) {
-	form := newTemplateForm(-1, PromptTemplate{}, nil, git.ScanOptions{})
+	models := map[mission.Tool]mission.ModelSet{
+		mission.ToolClaude: {
+			Default: "sonnet",
+			Options: []mission.ModelOption{
+				{Value: "sonnet", Efforts: []string{"low", "high"}},
+				{Value: "opus", Efforts: []string{"low", "high", "max"}},
+				{Value: "haiku"},
+			},
+		},
+	}
+
+	form := newTemplateForm(-1, PromptTemplate{}, nil, models, git.ScanOptions{})
 	form.name.SetValue("pqa")
 	form.prompt.SetValue("p")
-	form.model.SetValue("opus")
 
-	if next, _ := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); next == nil || !strings.Contains(form.err, "needs an agent") {
-		t.Fatalf("a model without an agent was accepted: %q", form.err)
+	press := func(k tea.KeyMsg) modal {
+		next, _ := form.Update(k)
+
+		return next
+	}
+	space := tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}}
+	tab := tea.KeyMsg{Type: tea.KeyTab}
+
+	// With no agent, the model and effort cannot be chosen.
+	form.focusField(fieldTemplateModel)
+	press(space)
+
+	if form.model != "" {
+		t.Fatalf("a model was chosen without an agent: %q", form.model)
 	}
 
-	form.tool.SetValue("gpt")
+	// The agent cycles from none through every known agent.
+	form.focusField(fieldTemplateTool)
+	press(space)
 
-	if next, _ := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); next == nil || !strings.Contains(form.err, "not one of") {
-		t.Fatalf("an unknown agent was accepted: %q", form.err)
+	if form.tool != mission.Tools[0] {
+		t.Fatalf("tool = %q, want %q", form.tool, mission.Tools[0])
 	}
 
-	form.tool.SetValue("claude")
-	form.effort.SetValue("high")
+	for form.tool != mission.ToolClaude {
+		press(space)
+	}
+
+	// The model cycles through the catalog, after the agent's own default.
+	press(tab)
+	press(space)
+	press(space)
+
+	if form.model != "opus" {
+		t.Fatalf("model = %q, want opus", form.model)
+	}
+
+	// The effort cycles through what that model takes.
+	press(tab)
+	press(space)
+	press(space)
+	press(space)
+
+	if form.effort != "max" {
+		t.Fatalf("effort = %q, want max", form.effort)
+	}
+
+	// Moving to a model that does not take that effort drops it.
+	form.focusField(fieldTemplateModel)
+	press(tea.KeyMsg{Type: tea.KeyLeft})
+
+	if form.model != "sonnet" || form.effort != "" {
+		t.Fatalf("model %q effort %q, want sonnet and none", form.model, form.effort)
+	}
+
+	// Enter on the model opens the picker, which takes a typed model as is.
+	picker, ok := press(tea.KeyMsg{Type: tea.KeyEnter}).(*modelPicker)
+	if !ok {
+		t.Fatal("enter did not open the model picker")
+	}
+
+	picker.query.SetValue("claude-custom-1")
+
+	if next, _ := picker.Update(tea.KeyMsg{Type: tea.KeyEnter}); next != form {
+		t.Fatalf("picker returned to %T, want the template form", next)
+	}
+
+	form.effort = "high"
 
 	next, cmd := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS})
 	if next != nil || cmd == nil {
 		t.Fatalf("refused: %q", form.err)
 	}
 
-	want := PromptTemplate{Name: "pqa", Prompt: "p", Tool: mission.ToolClaude, Model: "opus", Effort: "high"}
+	want := PromptTemplate{Name: "pqa", Prompt: "p", Tool: mission.ToolClaude, Model: "claude-custom-1", Effort: "high"}
 	if msg, ok := cmd().(submitTemplateMsg); !ok || !reflect.DeepEqual(msg.Template, want) {
 		t.Fatalf("submitted %#v", cmd())
 	}
 
+	// Switching agent drops the model and effort, which mean nothing to another.
+	form.focusField(fieldTemplateTool)
+	press(space)
+
+	if form.model != "" || form.effort != "" {
+		t.Fatalf("model %q effort %q survived an agent switch", form.model, form.effort)
+	}
+
+	// A saved template naming an agent q no longer knows is still refused.
+	form = newTemplateForm(-1, PromptTemplate{Name: "x", Prompt: "p", Tool: "gpt"}, nil, nil, git.ScanOptions{})
+	if next, _ := form.Update(tea.KeyMsg{Type: tea.KeyCtrlS}); next == nil || !strings.Contains(form.err, "not one of") {
+		t.Fatalf("an unknown agent was accepted: %q", form.err)
+	}
+
 	// Enter moves through the one-line fields and adds a newline in the prompt.
-	form = newTemplateForm(-1, PromptTemplate{}, nil, git.ScanOptions{})
+	form = newTemplateForm(-1, PromptTemplate{}, nil, nil, git.ScanOptions{})
 	for range fieldTemplatePrompt {
 		form.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	}

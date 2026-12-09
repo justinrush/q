@@ -282,16 +282,23 @@ func placeholderHelp() string {
 }
 
 // templateForm edits one template.
+//
+// The agent, model and effort are chosen like the mission form's, from the
+// catalog the daemon learned, rather than typed, so a template cannot name an
+// agent q does not know or a model spelled the way no agent spells it. Each
+// also has an empty choice, which leaves the mission form's own pick alone.
 type templateForm struct {
 	index  int
 	name   *textArea
-	tool   *textArea
-	model  *textArea
-	effort *textArea
+	tool   mission.Tool
+	model  string
+	effort string
 	prompt *textArea
 	repos  *repoField
 	focus  int
 	err    string
+	// models is what each agent offers, as the daemon last learned it.
+	models map[mission.Tool]mission.ModelSet
 	// taken holds the other templates' names, so a duplicate is refused while
 	// the prompt is still on screen.
 	taken []string
@@ -308,21 +315,21 @@ const (
 	fieldTemplateCount
 )
 
-func newTemplateForm(index int, tmpl PromptTemplate, all []PromptTemplate, scan git.ScanOptions) *templateForm {
+func newTemplateForm(
+	index int, tmpl PromptTemplate, all []PromptTemplate, models map[mission.Tool]mission.ModelSet, scan git.ScanOptions,
+) *templateForm {
 	f := &templateForm{
 		index:  index,
 		name:   newTextArea(tmpl.Name, false),
-		tool:   newTextArea(string(tmpl.Tool), false),
-		model:  newTextArea(tmpl.Model, false),
-		effort: newTextArea(tmpl.Effort, false),
+		tool:   tmpl.Tool,
+		model:  tmpl.Model,
+		effort: tmpl.Effort,
 		prompt: newTextArea(tmpl.Prompt, true),
 		repos:  newRepoField(tmpl.repos(), scan),
+		models: models,
 	}
 
 	f.prompt.area.SetHeight(12)
-	f.tool.Blur()
-	f.model.Blur()
-	f.effort.Blur()
 	f.prompt.Blur()
 	f.repos.Blur()
 
@@ -353,7 +360,18 @@ func (f *templateForm) Update(msg tea.KeyMsg) (modal, tea.Cmd) {
 		return f.submit()
 	case keyEnter:
 		switch f.focus {
-		case fieldTemplateName, fieldTemplateTool, fieldTemplateModel, fieldTemplateEffort:
+		case fieldTemplateModel:
+			// Like the mission form, enter opens the full list to type into.
+			// It opens even before the catalog is known, since a typed model is
+			// kept as written.
+			if f.tool != "" {
+				return f.showModelPicker(), nil
+			}
+
+			f.focusField(f.focus + 1)
+
+			return f, nil
+		case fieldTemplateName, fieldTemplateTool, fieldTemplateEffort:
 			f.focusField(f.focus + 1)
 
 			return f, nil
@@ -369,11 +387,11 @@ func (f *templateForm) Update(msg tea.KeyMsg) (modal, tea.Cmd) {
 	case fieldTemplateName:
 		f.name.Update(msg)
 	case fieldTemplateTool:
-		f.tool.Update(msg)
+		f.cycleTool(msg.String())
 	case fieldTemplateModel:
-		f.model.Update(msg)
+		f.cycleModel(msg.String())
 	case fieldTemplateEffort:
-		f.effort.Update(msg)
+		f.cycleEffort(msg.String())
 	case fieldTemplatePrompt:
 		f.prompt.Update(msg)
 	case fieldTemplateRepos:
@@ -387,21 +405,12 @@ func (f *templateForm) focusField(field int) {
 	f.focus = field
 
 	f.name.Blur()
-	f.tool.Blur()
-	f.model.Blur()
-	f.effort.Blur()
 	f.prompt.Blur()
 	f.repos.Blur()
 
 	switch field {
 	case fieldTemplateName:
 		_ = f.name.Focus()
-	case fieldTemplateTool:
-		_ = f.tool.Focus()
-	case fieldTemplateModel:
-		_ = f.model.Focus()
-	case fieldTemplateEffort:
-		_ = f.effort.Focus()
 	case fieldTemplatePrompt:
 		_ = f.prompt.Focus()
 	case fieldTemplateRepos:
@@ -409,13 +418,174 @@ func (f *templateForm) focusField(field int) {
 	}
 }
 
+// modelSet is what the chosen agent offers.
+func (f *templateForm) modelSet() mission.ModelSet { return f.models[f.tool] }
+
+// setModels replaces the catalog behind an open form.
+func (f *templateForm) setModels(models map[mission.Tool]mission.ModelSet) {
+	f.models = models
+	f.clampEffort()
+}
+
+// effortModel is the model the effort applies to: the one chosen, or the
+// agent's own default when none is, which is what applyTemplate clamps against.
+func (f *templateForm) effortModel() string {
+	if f.model != "" {
+		return f.model
+	}
+
+	return f.modelSet().Default
+}
+
+// cycleTool steps the agent through none and each agent q knows.
+//
+// A model or effort means nothing to another agent, so switching drops them.
+func (f *templateForm) cycleTool(keyName string) {
+	delta, ok := cycleDelta(keyName)
+	if !ok {
+		return
+	}
+
+	values := append([]mission.Tool{""}, mission.Tools...)
+	idx := max(slices.Index(values, f.tool), 0)
+	n := len(values)
+
+	f.tool = values[((idx+delta)%n+n)%n]
+	f.model, f.effort = "", ""
+}
+
+// cycleModel steps the model through the agent's default and its catalog.
+func (f *templateForm) cycleModel(keyName string) {
+	delta, ok := cycleDelta(keyName)
+	if !ok || f.tool == "" {
+		return
+	}
+
+	values := []string{""}
+	for _, opt := range f.modelSet().Options {
+		values = append(values, opt.Value)
+	}
+
+	// A model the catalog does not list cycles from the top, like the board's.
+	idx := max(slices.Index(values, f.model), 0)
+	n := len(values)
+
+	f.model = values[((idx+delta)%n+n)%n]
+	f.clampEffort()
+}
+
+// cycleEffort steps the effort through the model's default and its levels.
+func (f *templateForm) cycleEffort(keyName string) {
+	delta, ok := cycleDelta(keyName)
+	if !ok || f.tool == "" {
+		return
+	}
+
+	f.effort = f.modelSet().NextEffort(f.effortModel(), f.effort, delta)
+}
+
+// clampEffort drops an effort the model is known not to take. A model the
+// catalog has not listed keeps its effort, since nothing says it is wrong.
+func (f *templateForm) clampEffort() {
+	set := f.modelSet()
+	if _, known := set.Option(f.effortModel()); known && !set.ValidEffort(f.effortModel(), f.effort) {
+		f.effort = ""
+	}
+}
+
+// showModelPicker opens the agent's catalog over the form.
+func (f *templateForm) showModelPicker() modal {
+	return newModelPicker(f.tool, f.model, f.modelSet().Options, f, func(value string) {
+		f.model = value
+		f.clampEffort()
+	})
+}
+
+// toolValue renders the agent choice.
+func (f *templateForm) toolValue() string {
+	if f.tool == "" {
+		return styles.Disabled.Render("the form's own") + styles.CardDetail.Render("  space to cycle")
+	}
+
+	if !f.tool.Valid() {
+		return string(f.tool) + styles.CardError.Render("  unknown agent")
+	}
+
+	return f.tool.Glyph() + " " + f.tool.String()
+}
+
+// modelValue renders the model choice.
+func (f *templateForm) modelValue() string {
+	if f.tool == "" {
+		return styles.Disabled.Render("needs an agent")
+	}
+
+	set := f.modelSet()
+
+	if f.model == "" {
+		hint := "  enter to choose from the full list"
+		if len(set.Options) == 0 {
+			hint = "  " + catalogHint(f.tool, set) + "; enter to type one"
+		}
+
+		return styles.Disabled.Render("the agent's own default") + styles.CardDetail.Render(hint)
+	}
+
+	var notes []string
+
+	opt, ok := set.Option(f.model)
+
+	switch {
+	case !ok && len(set.Options) > 0:
+		notes = append(notes, "not in "+string(f.tool)+"'s list")
+	case ok && opt.Detail != "":
+		notes = append(notes, opt.Detail)
+	}
+
+	if f.model == set.Default {
+		notes = append([]string{defaultModelNote}, notes...)
+	}
+
+	if len(notes) == 0 {
+		return f.model
+	}
+
+	return f.model + styles.CardDetail.Render("  "+strings.Join(notes, " · "))
+}
+
+// effortValue renders the effort choice.
+func (f *templateForm) effortValue() string {
+	if f.tool == "" {
+		return styles.Disabled.Render("needs an agent")
+	}
+
+	if f.effort != "" {
+		return f.effort
+	}
+
+	if !f.modelSet().SupportsEffort(f.effortModel()) {
+		return styles.Disabled.Render("unavailable") + styles.CardDetail.Render("  the model lists no levels")
+	}
+
+	return styles.Disabled.Render("the model's own default")
+}
+
+// catalogHint explains an empty model list.
+func catalogHint(tool mission.Tool, set mission.ModelSet) string {
+	if set.Err != "" {
+		return string(tool) + " could not be asked; run q doctor"
+	}
+
+	return string(tool) + " has not been asked yet"
+}
+
 func (f *templateForm) submit() (modal, tea.Cmd) {
 	tmpl := PromptTemplate{
 		Name:   strings.TrimSpace(f.name.Value()),
 		Prompt: strings.TrimRight(f.prompt.Value(), " \n\t"),
-		Tool:   mission.Tool(strings.TrimSpace(f.tool.Value())),
-		Model:  strings.TrimSpace(f.model.Value()),
-		Effort: strings.TrimSpace(f.effort.Value()),
+		Tool:   f.tool,
+		Model:  f.model,
+		Effort: f.effort,
 	}
 
 	if err := validateTemplate(tmpl); err != nil {
@@ -518,9 +688,9 @@ func (f *templateForm) View(width, height int) string {
 	rows := []string{
 		styles.ModalTitle.Render(title), "",
 		label("Name", fieldTemplateName), f.name.View(inner), "",
-		label("Agent (optional: "+toolNames()+")", fieldTemplateTool), f.tool.View(inner),
-		label("Model (optional; the agent's own name for it)", fieldTemplateModel), f.model.View(inner),
-		label("Effort (optional)", fieldTemplateEffort), f.effort.View(inner), "",
+		label("Agent ", fieldTemplateTool) + "  " + f.toolValue(),
+		label("Model ", fieldTemplateModel) + "  " + f.modelValue(),
+		label("Effort", fieldTemplateEffort) + "  " + f.effortValue(), "",
 		label("Prompt", fieldTemplatePrompt), f.prompt.View(inner),
 		styles.CardDetail.Render("placeholders: " + placeholderNames()), "",
 		label("Repos", fieldTemplateRepos),
@@ -533,8 +703,14 @@ func (f *templateForm) View(width, height int) string {
 	}
 
 	enter := "enter newline"
-	if f.focus == fieldTemplateRepos {
+
+	switch f.focus {
+	case fieldTemplateRepos:
 		enter = "enter complete path"
+	case fieldTemplateTool, fieldTemplateEffort:
+		enter = "space change"
+	case fieldTemplateModel:
+		enter = "space change   enter full list"
 	}
 
 	rows = append(rows, styles.Footer.Render("tab next field   "+enter+"   ctrl+s save   esc cancel"))
@@ -555,17 +731,17 @@ func placeholderNames() string {
 func (a *App) handleTemplateIntent(msg tea.Msg) (tea.Cmd, bool) {
 	switch m := msg.(type) {
 	case newTemplateMsg:
-		a.modal = newTemplateForm(-1, PromptTemplate{}, a.opts.Templates, a.opts.Repos)
+		a.modal = newTemplateForm(-1, PromptTemplate{}, a.opts.Templates, a.opts.Models, a.opts.Repos)
 
-		return nil, true
+		return a.fetchModels(), true
 	case editTemplateMsg:
 		if m.Index < 0 || m.Index >= len(a.opts.Templates) {
 			return nil, true
 		}
 
-		a.modal = newTemplateForm(m.Index, a.opts.Templates[m.Index], a.opts.Templates, a.opts.Repos)
+		a.modal = newTemplateForm(m.Index, a.opts.Templates[m.Index], a.opts.Templates, a.opts.Models, a.opts.Repos)
 
-		return nil, true
+		return a.fetchModels(), true
 	case deleteTemplateMsg:
 		if m.Index < 0 || m.Index >= len(a.opts.Templates) {
 			return nil, true

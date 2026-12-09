@@ -288,7 +288,11 @@ A template may also name the agent, model, and effort a mission started from it
 runs on (`tool`, `model`, `effort`). Choosing the template on the new-mission
 form switches the form to them, where they can still be changed, and a
 [watch](#watches) uses them as they are. Leave `tool` empty for the configured
-default agent; a model or effort needs an agent to belong to.
+default agent; a model or effort needs an agent to belong to. In the editor
+these are chosen like the new-mission form's: `space` or the arrows cycle the
+agent, the model through the agent's catalog, and the effort through the levels
+that model takes, and `enter` on the model opens the full list to filter by
+typing (a model the list does not have is kept as typed).
 
 The new-mission form (`n` on the board) has a **Template** field once any
 exist: `space` cycles through them and `enter` opens a list. Choosing one sets

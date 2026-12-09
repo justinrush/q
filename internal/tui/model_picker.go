@@ -28,11 +28,12 @@ type modelPicker struct {
 	// current is the form's existing choice, highlighted when the box opens.
 	current string
 	cursor  int
-	parent  *missionForm
-	// title and onPick let the same picker choose something other than the
-	// mission's own model. Both are optional.
-	title  string
+	// parent is the form the picker returns to, and onPick records the choice
+	// on it, so the mission form and the template form share one picker.
+	parent modal
 	onPick func(string)
+	// title overrides the heading; optional.
+	title string
 }
 
 // maxModelChoices bounds how many rows the picker draws.
@@ -48,13 +49,16 @@ const maxModelChoices = 12
 // rather than opening with that choice as its contents: the query filters, so
 // seeding it would hide every other model behind a fragment the user then has
 // to delete before they can browse.
-func newModelPicker(tool mission.Tool, current string, options []mission.ModelOption, parent *missionForm) *modelPicker {
+func newModelPicker(
+	tool mission.Tool, current string, options []mission.ModelOption, parent modal, onPick func(string),
+) *modelPicker {
 	picker := &modelPicker{
 		tool:    tool,
 		query:   newTextArea("", false),
 		options: options,
 		current: current,
 		parent:  parent,
+		onPick:  onPick,
 	}
 
 	picker.homeCursor()
@@ -120,16 +124,11 @@ func (p *modelPicker) accept() {
 	}
 }
 
-// pick sets the form's chosen model, dropping an effort the model does not take.
+// pick hands the chosen model to the form.
 func (p *modelPicker) pick(value string) {
 	if p.onPick != nil {
 		p.onPick(value)
-
-		return
 	}
-
-	p.parent.model = value
-	p.parent.clampEffort()
 }
 
 // matches ranks the models the query could mean.
