@@ -70,7 +70,7 @@ func TestOpencodeConfigurationAndDiscovery(t *testing.T) {
 	if got, err := resolveTool(s, toolOpencode); err != nil || got != override {
 		t.Fatalf("%s, %v", got, err)
 	}
-	if tool, err := mission.ParseTool("opencode"); err != nil || tool != mission.ToolOpencode || tool.Next() != mission.ToolClaude || mission.ToolAgy.Next() != tool {
+	if tool, err := mission.ParseTool("opencode"); err != nil || tool != mission.ToolOpencode || tool.Next() != mission.ToolCopilot || mission.ToolCopilot.Next() != mission.ToolClaude || mission.ToolAgy.Next() != tool {
 		t.Fatalf("tool rotation: %s %v", tool, err)
 	}
 }

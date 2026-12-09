@@ -11,7 +11,7 @@ Q runs the mission board. An **operation** is an area of investigation: a high-l
 summary plus the repos it spans. A **mission** is one unit of agent work inside an
 operation. It inherits the operation's repos and can add repos needed only for that
 mission. q gives each mission its own git worktree per repo, starts `claude`, `codex`,
-`agy`, or `opencode` in a detached tmux session, and shows every mission on a board
+`agy`, `opencode`, or `copilot` in a detached tmux session, and shows every mission on a board
 that updates itself as the agents work.
 
 ```
@@ -57,7 +57,7 @@ repo, so its worktree contains the branch you want to read. See [Base branches](
 ## Requirements
 
 - **git** and **tmux** (git 2.40+ for merging paired-machine work)
-- **[claude](https://claude.com/claude-code)** or **[codex](https://developers.openai.com/codex/cli)** or **[agy](https://antigravity.google/docs/cli/getting-started/)** or **[opencode](https://opencode.ai)** — at least one
+- **[claude](https://claude.com/claude-code)** or **[codex](https://developers.openai.com/codex/cli)** or **[agy](https://antigravity.google/docs/cli/getting-started/)** or **[opencode](https://opencode.ai)** or **GitHub Copilot CLI** — at least one
 - **Go 1.26+** when building from source
 - macOS or Linux. Desktop windows on macOS use [Ghostty](https://ghostty.org) 1.3+;
   remote shells use the current terminal. For other desktop windows, name your own
@@ -631,6 +631,7 @@ settings without writing anything.
     "modelRefresh": "6h",
     "agy": { "bin": "", "args": [], "model": "", "effort": "", "models": [] },
     "opencode": { "bin": "", "args": [], "model": "", "effort": "", "models": [] },
+    "copilot": { "bin": "", "args": [], "model": "", "effort": "", "models": [] },
     "claude": { "bin": "", "args": [], "model": "", "effort": "", "models": [] },
     "codex": { "bin": "", "args": [], "model": "", "effort": "", "models": [],
                "configDir": "~/.codex", "profile": "q" }
@@ -837,6 +838,16 @@ claude, `ANTHROPIC_MODEL`, then managed settings, then `model` in `~/.claude/set
 for codex, `model` under the profile q launches with, then the top-level one. `q doctor`
 reports what each resolves to. Nothing validates a mission's model against the catalog —
 a stale probe should not stop you launching a model the agent would have accepted.
+
+Choose `--tool copilot` or select Copilot in the mission form to run GitHub
+Copilot CLI. q starts an interactive session and reopens it by UUID on resume.
+The model picker offers `auto` and the IDs in `agents.copilot.models`. Use
+Copilot’s `/model` picker to see the models available to your account.
+Set `agents.copilot.model` or `Q_COPILOT_MODEL` to choose a default, and
+`agents.copilot.bin` or `Q_COPILOT_BIN` to select an executable.
+Copilot loads q’s status hooks from `.github/hooks/q-status.json` after you
+trust the mission folder. These report prompts, tool activity, permission
+requests, turn completion, and session lifecycle to the board.
 
 OpenCode discovers models with `opencode models --verbose`, falling back to the plain
 list and then configured `agents.opencode.models`. It supports model and effort

@@ -23,6 +23,7 @@ type toolName string
 
 // The tools q drives.
 const (
+	toolCopilot   toolName = "copilot"
 	toolGit       toolName = "git"
 	toolTmux      toolName = "tmux"
 	toolClaude    toolName = "claude"
@@ -34,7 +35,7 @@ const (
 )
 
 // allTools lists every tool, in the order q doctor reports them.
-var allTools = []toolName{toolGit, toolTmux, toolClaude, toolCodex, toolAgy, toolOpencode, toolOsaScript, toolGlab}
+var allTools = []toolName{toolGit, toolTmux, toolClaude, toolCodex, toolAgy, toolOpencode, toolCopilot, toolOsaScript, toolGlab}
 
 // defaultRequiredTools lists the tools q cannot function at all without.
 //
@@ -70,6 +71,10 @@ func toolOptionsFor(s settings) toolOptions {
 
 	if bin := s.Agents.Agy.Bin; bin != "" {
 		overrides[toolAgy] = bin
+	}
+
+	if bin := s.Agents.Copilot.Bin; bin != "" {
+		overrides[toolCopilot] = bin
 	}
 
 	if bin := s.Agents.Opencode.Bin; bin != "" {
@@ -117,6 +122,7 @@ var fallbacks = map[toolName][]string{
 	toolCodex:     {"~/.nvm/versions/node/*/bin/codex", "/opt/homebrew/bin/codex"},
 	toolOsaScript: {"/usr/bin/osascript"},
 	toolAgy:       {"~/.local/bin/agy", "/opt/homebrew/bin/agy"},
+	toolCopilot:   {"~/.local/bin/copilot", "/opt/homebrew/bin/copilot", "/usr/local/bin/copilot"},
 	toolOpencode:  {"~/.opencode/bin/opencode", "~/.local/bin/opencode", "/opt/homebrew/bin/opencode"},
 	toolGlab:      {"/opt/homebrew/bin/glab", "/usr/local/bin/glab"},
 }

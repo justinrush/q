@@ -14,6 +14,7 @@ import (
 	"github.com/justinrush/q/internal/azure"
 	"github.com/justinrush/q/internal/claude"
 	"github.com/justinrush/q/internal/codex"
+	"github.com/justinrush/q/internal/copilot"
 	"github.com/justinrush/q/internal/daemon"
 	"github.com/justinrush/q/internal/debrief"
 	"github.com/justinrush/q/internal/git"
@@ -307,6 +308,10 @@ func agentsFor(s settings) []mission.Agent {
 		agents = append(agents, opencode.New(bin, opencode.Options{Args: s.Agents.Opencode.Args}))
 	}
 
+	bin, err := resolveTool(s, toolCopilot)
+	if err == nil {
+		agents = append(agents, &copilot.Agent{Binary: bin, ExtraArgs: s.Agents.Copilot.Args})
+	}
 	return agents
 }
 
@@ -386,6 +391,10 @@ func probersFor(s settings, run runner.OS, version string) []mission.ModelProber
 		probers = append(probers, withOverrides(opencode.NewProber(bin, run, fallback), s.Agents.Opencode))
 	}
 
+	_, err := resolveTool(s, toolCopilot)
+	if err == nil {
+		probers = append(probers, withOverrides(copilot.Models(s.Agents.Copilot.Models), s.Agents.Copilot))
+	}
 	return probers
 }
 

@@ -26,6 +26,7 @@ var versionArgs = map[toolName][]string{
 	toolClaude:   {versionFlag},
 	toolCodex:    {versionFlag},
 	toolOpencode: {versionFlag},
+	toolCopilot:  {versionFlag},
 }
 
 // envWarnings are environment variables that silently degrade q. Each is
