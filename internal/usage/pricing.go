@@ -68,6 +68,7 @@ func DefaultPricing() Pricing {
 		// OpenAI standard, short-context API rates, verified 2026-10-05.
 		// Astra and GPT-6.1 Sol rechecked 2026-10-19; rates unchanged.
 		// GPT-6.2 Astra and Sol added 2026-11-19.
+		// GPT-6.1 Terra added 2026-12-10.
 		// https://developers.openai.com/api/docs/pricing
 		"gpt-5-codex":   {Input: 1.25, Output: 10, CacheRead: 0.125},
 		"gpt-5.1-codex": {Input: 1.25, Output: 10, CacheRead: 0.125},
@@ -78,6 +79,7 @@ func DefaultPricing() Pricing {
 		"gpt-6.2-sol":   {Input: 2, Output: 10, CacheRead: 0.1},
 		"gpt-6-astra":   {Input: 10, Output: 50, CacheRead: 1},
 		"gpt-6.1-sol":   {Input: 2, Output: 10, CacheRead: 0.1},
+		"gpt-6.1-terra": {Input: 1, Output: 5, CacheRead: 0.05},
 		"gpt-6-sol":     {Input: 2, Output: 10, CacheRead: 0.2},
 		"gpt-6-luna":    {Input: 0.1, Output: 0.5, CacheRead: 0.01},
 		"gpt-5.6-sol":   {Input: 4, Output: 20, CacheRead: 0.4},
@@ -85,14 +87,18 @@ func DefaultPricing() Pricing {
 		"gpt-5.6-luna":  {Input: 0.2, Output: 1.2, CacheRead: 0.02},
 		// Anthropic standard API rates, verified 2026-10-05.
 		// Fable 5.2 verified 2026-12-04.
+		// Haiku 5.5 and Copilot dot-versioned aliases verified 2026-12-10.
 		// https://platform.claude.com/docs/en/about-claude/pricing
 		"claude-fable-5-2":  {Input: 8, Output: 40, CacheRead: 0.2},
+		"claude-fable-5.2":  {Input: 8, Output: 40, CacheRead: 0.2},
 		"claude-fable-5-1":  {Input: 10, Output: 50, CacheRead: 0.25},
+		"claude-fable-5.1":  {Input: 10, Output: 50, CacheRead: 0.25},
 		"claude-mythos-5-1": {Input: 10, Output: 50, CacheRead: 0.25},
 		"claude-fable-5":    {Input: 10, Output: 50},
 		"claude-mythos-5":   {Input: 10, Output: 50},
 		"claude-opus-5":     {Input: 5, Output: 25},
 		"claude-opus-5-5":   {Input: 4, Output: 20, CacheRead: 0.2},
+		"claude-opus-5.5":   {Input: 4, Output: 20, CacheRead: 0.2},
 		"claude-opus-4-8":   {Input: 5, Output: 25},
 		"claude-opus-4-7":   {Input: 5, Output: 25},
 		"claude-opus-4-6":   {Input: 5, Output: 25},
@@ -101,11 +107,28 @@ func DefaultPricing() Pricing {
 		"claude-opus-4":     {Input: 15, Output: 75},
 		"claude-sonnet-5":   {Input: 2, Output: 10},
 		"claude-sonnet-5-5": {Input: 2, Output: 10},
+		"claude-sonnet-5.5": {Input: 2, Output: 10, CacheRead: 0.1},
 		"claude-sonnet-4-6": {Input: 3, Output: 15},
 		"claude-sonnet-4-5": {Input: 3, Output: 15},
 		"claude-sonnet-4":   {Input: 3, Output: 15},
+		"claude-haiku-5-5":  {Input: 0.1, Output: 0.5, CacheRead: 0.01},
+		"claude-haiku-5.5":  {Input: 0.1, Output: 0.5, CacheRead: 0.01},
 		"claude-haiku-4-5":  {Input: 1, Output: 5},
+		"claude-haiku-4.5":  {Input: 1, Output: 5},
 		"claude-haiku-3-5":  {Input: 0.8, Output: 4},
+		// Google Gemini standard API rates, verified 2026-12-10.
+		// https://cloud.google.com/model-garden/pricing
+		"gemini-4-argon":    {Input: 4, Output: 20, CacheRead: 0.2},
+		"gemini-4-carbon":   {Input: 4, Output: 20, CacheRead: 0.2},
+		"gemini-4-neon":     {Input: 3, Output: 15, CacheRead: 0.15},
+		"gemini-4-hydrogen": {Input: 1.5, Output: 7.5, CacheRead: 0.075},
+		"gemini-3.8-flash":  {Input: 0.75, Output: 3.75, CacheRead: 0.075},
+		"gemini-3.1-pro":    {Input: 2, Output: 12, CacheRead: 0.2},
+		"gemini-2.5-pro":    {Input: 1.25, Output: 10, CacheRead: 0.125},
+		// Microsoft MAI rates from Copilot model catalog, verified 2026-12-10.
+		"mai-code-2":         {Input: 1, Output: 5, CacheRead: 0.05},
+		"mai-code-2-flash":   {Input: 0.1, Output: 0.5, CacheRead: 0.01},
+		"mai-code-1.1-flash": {Input: 0.2, Output: 1.2, CacheRead: 0.02},
 	}}
 }
 
