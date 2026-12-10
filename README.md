@@ -846,8 +846,10 @@ a stale probe should not stop you launching a model the agent would have accepte
 
 Choose `--tool copilot` or select Copilot in the mission form to run GitHub
 Copilot CLI. q starts an interactive session and reopens it by UUID on resume.
-The model picker offers `auto` and the IDs in `agents.copilot.models`. Use
-Copilot’s `/model` picker to see the models available to your account.
+q asks the signed-in Copilot CLI for your account's models and supported reasoning
+effort levels. The mission picker also offers `auto` and any IDs in
+`agents.copilot.models`, including when discovery fails. Run `q models --refresh`
+to refresh the list and see any discovery error.
 Set `agents.copilot.model` or `Q_COPILOT_MODEL` to choose a default, and
 `agents.copilot.bin` or `Q_COPILOT_BIN` to select an executable.
 Copilot loads q’s status hooks from `.github/hooks/q-status.json` after you
