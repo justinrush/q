@@ -317,10 +317,9 @@ func agentsFor(s settings) []mission.Agent {
 
 // metersFor builds a meter for every agent whose consumption q can read.
 //
-// Claude and codex write their usage down and both hand q the path on their hooks,
-// so both are metered. What differs is pricing: q ships rates for the claude
-// models and none for the ones codex runs, so a codex card reports its token
-// count until rates for its model are added under "cost" in the config.
+// Claude, codex, and copilot write their usage down locally, so all three are
+// metered. Models missing from the built-in price table report their token
+// count (or a floor) until rates are added under "cost" in the config.
 func metersFor(s settings) []mission.Meter {
 	if s.Cost.Disabled {
 		return nil
@@ -330,7 +329,7 @@ func metersFor(s settings) []mission.Meter {
 
 	// Agy 1.1.27 transcripts contain steps and text, but no usage or quota
 	// records. Do not reuse another agent's parser and report fictional totals.
-	return []mission.Meter{usage.NewClaude(pricing), usage.NewCodex(pricing)}
+	return []mission.Meter{usage.NewClaude(pricing), usage.NewCodex(pricing), usage.NewCopilot(pricing)}
 }
 
 // pricingFor layers the user's rates over the built-in table, so a model q does

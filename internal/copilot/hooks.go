@@ -32,5 +32,12 @@ func (a *Agent) Artifacts(inv mission.Invocation) ([]mission.Artifact, error) {
 		return nil, err
 	}
 	path := filepath.Join(inv.MissionDir, ".github", "hooks", "q-status.json")
-	return []mission.Artifact{{Path: path, Data: append(data, '\n')}}, nil
+	hooksArtifact := mission.Artifact{Path: path, Data: append(data, '\n')}
+
+	configArtifact, err := a.trustArtifact(inv)
+	if err != nil {
+		return nil, err
+	}
+
+	return []mission.Artifact{hooksArtifact, configArtifact}, nil
 }

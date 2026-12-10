@@ -4,8 +4,9 @@ package copilot
 import "github.com/justinrush/q/internal/mission"
 
 type Agent struct {
-	Binary    string
-	ExtraArgs []string
+	Binary     string
+	ExtraArgs  []string
+	ConfigPath string
 }
 
 func (*Agent) Tool() mission.Tool                 { return mission.ToolCopilot }
@@ -13,7 +14,7 @@ func (a *Agent) Bin() string                      { return a.Binary }
 func (*Agent) Prologue(mission.Invocation) string { return "" }
 
 func (a *Agent) Args(inv mission.Invocation) []string {
-	args := mission.ShellQuoteAll(a.ExtraArgs)
+	args := append([]string{"--assisted-approval"}, mission.ShellQuoteAll(a.ExtraArgs)...)
 	if inv.SessionID != "" {
 		args = append(args, "--session-id", mission.ShellQuote(inv.SessionID))
 	}
