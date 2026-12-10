@@ -391,9 +391,9 @@ func probersFor(s settings, run runner.OS, version string) []mission.ModelProber
 		probers = append(probers, withOverrides(opencode.NewProber(bin, run, fallback), s.Agents.Opencode))
 	}
 
-	_, err := resolveTool(s, toolCopilot)
+	bin, err := resolveTool(s, toolCopilot)
 	if err == nil {
-		probers = append(probers, withOverrides(copilot.Models(s.Agents.Copilot.Models), s.Agents.Copilot))
+		probers = append(probers, withOverrides(copilot.NewProber(bin, run, s.Agents.Copilot.Models), s.Agents.Copilot))
 	}
 	return probers
 }

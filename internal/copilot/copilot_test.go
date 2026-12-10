@@ -26,9 +26,9 @@ func TestSessionArgs(t *testing.T) {
 }
 
 func TestModelPicker(t *testing.T) {
-	set, err := (Models{"auto", "example", "example"}).Probe(t.Context())
-	if err != nil || set.Default != "auto" || len(set.Options) != 2 || set.Options[1].Value != "example" {
-		t.Fatalf("catalog = %+v, err = %v", set, err)
+	set := modelSet(nil, []string{"auto", "example", "example"}, nil)
+	if set.Default != "auto" || len(set.Options) != 2 || set.Options[1].Value != "example" {
+		t.Fatalf("catalog = %+v", set)
 	}
 }
 
