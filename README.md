@@ -1000,7 +1000,7 @@ implement. Each phase is rounded on its own, so the lines can differ from the to
 by a cent.
 
 q ships Claude rates (including Opus/Sonnet 5.5, Fable 5.2, and Mythos 5.1) and OpenAI rates
-for GPT-6.1 Sol, GPT-6 Astra/Sol/Luna, GPT-5.6 Sol/Terra/Luna, GPT-5.5, GPT-5.4,
+for GPT-6.3 Astra, GPT-6.2 Astra/Sol, GPT-6.1 Sol/Terra, GPT-6 Astra/Sol/Luna, GPT-5.6 Sol/Terra/Luna, GPT-5.5, GPT-5.4,
 and GPT-5/5.1/5.3 Codex.
 Codex usage is priced per response using the recorded turn model, including discounted
 cached input. Local response checkpoints retain planning spend when Codex replaces a
