@@ -42,7 +42,7 @@ func TestComposeReviewPrompt(t *testing.T) {
 				"## Operation: Development",
 				"Everything about dev.",
 				"> Fix the login bug.\n>\n> ## Notes\n> Keep the API stable.",
-				"- app: /missions/dev--fix-login/app (branch jane/fix-login, started from origin/main at 1234567)",
+				"- app: /missions/dev--fix-login/app (branch jane/fix-login, started from main on origin at 1234567)",
 				"git -C /missions/dev--fix-login/app diff 1234567890abcdef",
 				"git -C /missions/dev--fix-login/app log --stat 1234567890abcdef..HEAD",
 				"> Fixed and tested.",

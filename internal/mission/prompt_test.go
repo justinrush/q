@@ -23,9 +23,9 @@ func TestComposePromptBranchRoles(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"branch jane/fix-login, from origin/feat/login at 1234567",
+		"branch jane/fix-login, from feat/login on origin at 1234567",
 		"User-selected existing branch: feat/login on origin. jane/fix-login is this mission's isolated working branch.",
-		"branch jane/fix-login, from origin/main at abcdef1",
+		"branch jane/fix-login, from main on origin at abcdef1",
 		"A base branch is the starting point, not by itself an instruction to publish.",
 		"git push origin HEAD:refs/heads/<existing-branch>",
 		"do not force-push over other missions' work",

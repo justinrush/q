@@ -132,6 +132,28 @@ func TestServiceBranchesCachesOriginsAnswer(t *testing.T) {
 
 // The base branch is baked into the worktree when it is created, so changing it
 // afterwards would describe a checkout that is not the one the agent is in.
+// An agent queueing follow-up work tends to spell a base the way q's prompt
+// shows a remote branch; it must still name the branch provisioning fetches.
+func TestCreateMissionStripsOriginFromBaseBranches(t *testing.T) {
+	svc := newTestService(t)
+	operation := seedOperation(t, svc)
+
+	ms, err := svc.CreateMission(api.CreateMissionRequest{
+		OperationID:  operation.ID,
+		Name:         "mission",
+		Prompt:       "do it",
+		BaseBranches: map[string]string{"q": "origin/jarush/ag-loop", "mac": "refs/remotes/origin/main", "x": "origin/"},
+	})
+	if err != nil {
+		t.Fatalf("CreateMission: %v", err)
+	}
+
+	want := map[string]string{"q": "jarush/ag-loop", "mac": "main"}
+	if len(ms.BaseBranches) != len(want) || ms.BaseBranches["q"] != want["q"] || ms.BaseBranches["mac"] != want["mac"] {
+		t.Fatalf("BaseBranches = %v, want %v", ms.BaseBranches, want)
+	}
+}
+
 func TestUpdateMissionBaseBranchesOnlyWhileDraft(t *testing.T) {
 	svc := newTestService(t)
 	operation := seedOperation(t, svc)

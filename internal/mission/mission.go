@@ -506,7 +506,7 @@ func (t Mission) Resumable() bool { return t.AgentSessionID != "" }
 // BaseBranch returns the branch repoName's worktree should be based on, falling
 // back to the repository's own default branch when the mission names none.
 func (t Mission) BaseBranch(repoName, defaultBranch string) string {
-	if override := strings.TrimSpace(t.BaseBranches[repoName]); override != "" {
+	if override := OriginBranch(t.BaseBranches[repoName]); override != "" {
 		return override
 	}
 
@@ -516,7 +516,7 @@ func (t Mission) BaseBranch(repoName, defaultBranch string) string {
 // CheckoutBranch returns the existing branch repoName's worktree should check
 // out, or "" when the mission cuts its own.
 func (t Mission) CheckoutBranch(repoName string) string {
-	return strings.TrimSpace(t.CheckoutBranches[repoName])
+	return OriginBranch(t.CheckoutBranches[repoName])
 }
 
 // Worktrees returns the mission's per-repo work, sorted by repo name.

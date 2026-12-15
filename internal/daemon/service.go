@@ -976,7 +976,7 @@ func normalizeBaseBranches(branches map[string]string) map[string]string {
 	out := make(map[string]string, len(branches))
 
 	for repo, branch := range branches {
-		repo, branch = strings.TrimSpace(repo), strings.TrimSpace(branch)
+		repo, branch = strings.TrimSpace(repo), mission.OriginBranch(branch)
 		if repo == "" || branch == "" {
 			continue
 		}
