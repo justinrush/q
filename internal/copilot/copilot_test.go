@@ -17,7 +17,7 @@ func TestSessionArgs(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			inv := mission.Invocation{SessionID: "mission-uuid", Resume: tc.resume, Worktrees: []string{"/tmp/review tree"}, Model: "auto"}
-			want := []string{"--assisted-approval", "--session-id", mission.ShellQuote(inv.SessionID), "--add-dir", mission.ShellQuote(inv.Worktrees[0]), "--model", mission.ShellQuote(inv.Model), "--interactive", mission.PromptArg}
+			want := []string{"--session-id", mission.ShellQuote(inv.SessionID), "--add-dir", mission.ShellQuote(inv.Worktrees[0]), "--model", mission.ShellQuote(inv.Model), "--interactive", mission.PromptArg}
 			got := (&Agent{}).Args(inv)
 			if !slices.Equal(got, want) {
 				t.Fatalf("args = %q, want %q", got, want)
