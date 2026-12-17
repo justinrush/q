@@ -91,7 +91,7 @@ func ComposePrompt(operation Operation, ms Mission) (string, error) {
 			Branch:       work.Branch,
 			BaseRef:      shortRef(work.BaseRef),
 			ShortSHA:     shortSHA(work.BaseSHA),
-			SelectedBase: strings.TrimSpace(ms.BaseBranches[work.RepoName]),
+			SelectedBase: OriginBranch(ms.BaseBranches[work.RepoName]),
 			Adopted:      work.Adopted,
 		})
 	}
@@ -104,8 +104,14 @@ func ComposePrompt(operation Operation, ms Mission) (string, error) {
 	return b.String(), nil
 }
 
-// shortRef trims the refs/remotes prefix so the prompt reads as "origin/main".
+// shortRef renders a base ref for a prompt as "main on origin" rather than
+// "origin/main". Agents copy the spelling they are shown into --base when they
+// queue follow-up missions, and --base takes a bare branch name.
 func shortRef(ref string) string {
+	if name, ok := strings.CutPrefix(ref, "refs/remotes/origin/"); ok {
+		return name + " on origin"
+	}
+
 	if trimmed, ok := strings.CutPrefix(ref, "refs/remotes/"); ok {
 		return trimmed
 	}

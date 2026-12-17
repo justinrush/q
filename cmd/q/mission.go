@@ -209,7 +209,7 @@ func buildMissionAddSubcommand() *cobra.Command {
 	cmd.Flags().StringArrayVar(&repos, "repo", nil,
 		"Add a repo to this mission; repeatable, accepts name=path. Replaces the inherited list")
 	cmd.Flags().StringArrayVar(&bases, "base", nil,
-		"Base a repo's worktree on a branch instead of its default; repeatable, accepts repo=branch. "+
+		"Base a repo's worktree on a branch instead of its default; repeatable, accepts repo=branch with a bare branch name (main, not origin/main). "+
 			"Replaces the inherited map")
 	where.register(cmd)
 
