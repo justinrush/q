@@ -14,7 +14,7 @@ func (a *Agent) Bin() string                      { return a.Binary }
 func (*Agent) Prologue(mission.Invocation) string { return "" }
 
 func (a *Agent) Args(inv mission.Invocation) []string {
-	args := append([]string{"--assisted-approval"}, mission.ShellQuoteAll(a.ExtraArgs)...)
+	args := mission.ShellQuoteAll(a.ExtraArgs)
 	if inv.SessionID != "" {
 		args = append(args, "--session-id", mission.ShellQuote(inv.SessionID))
 	}
