@@ -90,6 +90,7 @@ func DefaultPricing() Pricing {
 		// Anthropic standard API rates, verified 2026-10-05.
 		// Fable 5.2 verified 2026-12-04.
 		// Haiku 5.5 and Copilot dot-versioned aliases verified 2026-12-10.
+		// Opus 5.6 and Sonnet 5.5/5.6 verified 2026-12-21.
 		// https://platform.claude.com/docs/en/about-claude/pricing
 		"claude-fable-5-2":  {Input: 8, Output: 40, CacheRead: 0.2},
 		"claude-fable-5.2":  {Input: 8, Output: 40, CacheRead: 0.2},
@@ -101,6 +102,8 @@ func DefaultPricing() Pricing {
 		"claude-opus-5":     {Input: 5, Output: 25},
 		"claude-opus-5-5":   {Input: 4, Output: 20, CacheRead: 0.2},
 		"claude-opus-5.5":   {Input: 4, Output: 20, CacheRead: 0.2},
+		"claude-opus-5-6":   {Input: 4, Output: 20, CacheRead: 0.2},
+		"claude-opus-5.6":   {Input: 4, Output: 20, CacheRead: 0.2},
 		"claude-opus-4-8":   {Input: 5, Output: 25},
 		"claude-opus-4-7":   {Input: 5, Output: 25},
 		"claude-opus-4-6":   {Input: 5, Output: 25},
@@ -108,8 +111,10 @@ func DefaultPricing() Pricing {
 		"claude-opus-4-1":   {Input: 15, Output: 75},
 		"claude-opus-4":     {Input: 15, Output: 75},
 		"claude-sonnet-5":   {Input: 2, Output: 10},
-		"claude-sonnet-5-5": {Input: 2, Output: 10},
+		"claude-sonnet-5-5": {Input: 2, Output: 10, CacheRead: 0.1},
 		"claude-sonnet-5.5": {Input: 2, Output: 10, CacheRead: 0.1},
+		"claude-sonnet-5-6": {Input: 2, Output: 10, CacheRead: 0.1},
+		"claude-sonnet-5.6": {Input: 2, Output: 10, CacheRead: 0.1},
 		"claude-sonnet-4-6": {Input: 3, Output: 15},
 		"claude-sonnet-4-5": {Input: 3, Output: 15},
 		"claude-sonnet-4":   {Input: 3, Output: 15},
