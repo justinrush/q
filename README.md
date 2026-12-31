@@ -169,6 +169,26 @@ Whether a mission stops for approval is the launcher's decision, not the parent 
 Created missions land in briefing either way. Nothing runs until a mission is
 moved to active, or queued.
 
+### Optional agent skills
+
+Install [q-queue-missions](skills/q-queue-missions/SKILL.md) and [q-orchestrate-projects](skills/q-orchestrate-projects/SKILL.md) together from a trusted checkout. The first drafts missions and selects eligible agents. The second coordinates dependencies, wakes the coordinator and can resume explicitly authorized sessions after confirmed usage resets.
+
+For Codex, run from the checkout root. These links follow changes in this checkout. Existing skills are left alone.
+
+```sh
+dest="${CODEX_HOME:-$HOME/.codex}/skills"
+mkdir -p "$dest"
+for skill in q-queue-missions q-orchestrate-projects; do
+  if [ ! -e "$dest/$skill" ] && [ ! -L "$dest/$skill" ]; then
+    ln -s "$PWD/skills/$skill" "$dest/$skill"
+  else
+    echo "Already installed, compare before updating: $dest/$skill"
+  fi
+done
+```
+
+Restart the agent to discover the skills. The helpers need Python 3.9+ on macOS or Linux. See [capacity and optional Claude setup](skills/q-orchestrate-projects/references/capacity.md) and [watcher setup](skills/q-orchestrate-projects/references/watcher.md). Installing the skills does not start a watcher or change q's scheduler. Run the offline tests with `python3 -m unittest discover -s skills/q-orchestrate-projects/scripts`.
+
 ### Letting q start missions
 
 A briefed mission waits for you by default. Queue it and the daemon starts it
