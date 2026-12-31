@@ -1,0 +1,4 @@
+interface:
+  display_name: "Orchestrate q Projects"
+  short_description: "Run large projects across many q missions"
+  default_prompt: "Use $q-orchestrate-projects to coordinate this project across q missions."
